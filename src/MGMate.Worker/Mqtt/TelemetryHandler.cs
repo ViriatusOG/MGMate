@@ -49,6 +49,10 @@ public sealed class TelemetryHandler(
     // counts as a start or a stop, which keeps a deploy or crash mid-drive from alerting.
     private readonly VinStateTracker<bool> _engineRunning = new();
 
+    // The last known odometer per VIN. A drive the gateway never followed shows up as the odometer
+    // moving, so a rise asks the gateway to follow the drive. The first reading only seeds the baseline.
+    private readonly ConcurrentDictionary<string, double> _lastOdometerKm = new();
+
     // A flapping EngineRunning signal (reconnect or replay noise) would otherwise push on every
     // observed start. The gate also checks AppNotifications, so a restart does not forget a push
     // it just sent.
@@ -131,6 +135,7 @@ public sealed class TelemetryHandler(
             await ArriveWithoutAFixAsync(vin, vehicleId, patch.RecordedAt, resolved.Vehicles, places, ct);
 
             var transition = await ObserveEngineAsync(vin, patch, notifications, ct, () => FollowTheDriveAsync(saicUser, vin, ct));
+            await ObserveOdometerAsync(vin, patch, () => FollowTheDriveAsync(saicUser, vin, ct, "Odometer moved"));
             if (transition == StateTransition.TurnedOn && vehicleId > 0)
                 await _placeAlerts.EngineStartedAsync(vehicleId, await resolved.Vehicles.GetByVinAsync(vin, ct), places, ct);
 
@@ -227,27 +232,29 @@ public sealed class TelemetryHandler(
     }
 
     /// <summary>
-    /// Asks the gateway for a live poll the moment the engine is seen running. The gateway only
-    /// starts following a drive (a live poll every 30 s, which is where the route comes from) when
-    /// MG sends a "vehicle started" message, and MG does not always send one: not for a start with
-    /// the phone's digital key, for one. The cached status read, every couple of minutes, can still catch the
-    /// engine on; a live poll that sees the car running makes the gateway follow it from there.
+    /// Asks the gateway for a live poll: the moment the engine is seen running, and the moment the
+    /// odometer moves. The gateway only starts following a drive (a live poll every 30 s, which is
+    /// where the route comes from) when MG sends a "vehicle started" message, and MG does not always
+    /// send one: not for a start with the phone's digital key, for one. The cached status read,
+    /// every 30 seconds, cannot catch the engine running (it does not carry the engine state),
+    /// so a rise on the odometer asks the gateway to follow the drive; a live poll that sees the
+    /// car running makes the gateway follow it from there.
     /// When the gateway is following already, this is one extra poll.
     /// </summary>
-    internal async Task FollowTheDriveAsync(string saicUser, string vin, CancellationToken ct)
+    internal async Task FollowTheDriveAsync(string saicUser, string vin, CancellationToken ct, string reason = "Engine seen running")
     {
         if (publish is null) return;
 
-        // A live poll wakes the car. One is enough to make the gateway follow a drive, so an
-        // engine reading that flips back and forth (a cached status that lags behind a live one)
-        // does not get to ask for one each time.
+        // A live poll wakes the car. One is enough to make the gateway follow a drive, so neither
+        // an engine reading that flips back and forth (a cached status that lags behind a live one)
+        // nor an odometer that keeps rising in one drive gets to ask for one each time.
         var now = DateTime.UtcNow;
         if (_lastFollowRequest.TryGetValue(vin, out var asked) && now - asked < FollowRequestCooldown) return;
         _lastFollowRequest[vin] = now;
 
         try
         {
-            logger.LogInformation("Engine seen running for VIN={Vin} - asking the gateway for a live poll so it follows the drive", LogRedaction.Vin(vin));
+            logger.LogInformation("{Reason} for VIN={Vin} - asking the gateway for a live poll so it follows the drive", reason, LogRedaction.Vin(vin));
             await publish($"saic/{saicUser}/vehicles/{vin}/refresh/mode/set", "force", ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -255,6 +262,28 @@ public sealed class TelemetryHandler(
             logger.LogWarning(ex, "Could not ask the gateway for a live poll - VIN={Vin}", LogRedaction.Vin(vin));
         }
     }
+
+    /// <summary>
+    /// Follows the odometer across messages. A drive the gateway never followed shows up as the
+    /// odometer moving, and a rise asks the gateway for a live poll the same way an engine start
+    /// does: otherwise a drive MG never announced goes unfollowed. The first reading only seeds
+    /// the baseline, and a rise too small to be a drive is rounding or a late reading.
+    /// </summary>
+    // onMoved runs on the rise, before anything else, so a slow push service does not hold it up.
+    internal async Task ObserveOdometerAsync(string vin, TelemetrySnapshot snapshot, Func<Task>? onMoved = null)
+    {
+        if (snapshot.OdometerKm is not { } km) return;
+
+        var hadPrevious = _lastOdometerKm.TryGetValue(vin, out var previous);
+        _lastOdometerKm[vin] = km;
+        if (!hadPrevious || km - previous < OdometerMoveThresholdKm) return;
+
+        if (onMoved is not null) await onMoved();
+    }
+
+    // The smallest rise on the odometer that means "the car moved": far more than one poll's
+    // rounding, far less than any drive, so a start is caught as it begins rather than after it.
+    internal const double OdometerMoveThresholdKm = 0.5;
 
     /// <summary>
     /// Follows the engine across messages. A start sends the engine-start push, once per cooldown.
