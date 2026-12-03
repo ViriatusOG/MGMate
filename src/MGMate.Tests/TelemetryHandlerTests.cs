@@ -351,6 +351,48 @@ public class TelemetryHandlerTests
         Assert.Equal(($"{vehicleTopic}/refresh/mode/set", "force"), Assert.Single(published));
     }
 
+    // A drive MG never announced: MG sends no "vehicle started" message for some starts, and the
+    // cached status MG reads while parked does not carry the engine state, so the gateway never
+    // follows the drive. The odometer rising is visible in that reading, though, and asks the
+    // gateway for a live poll, so the drive is followed from there.
+    [Fact]
+    public async Task OdometerMoving_AsksTheGatewayForALivePollOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string vehicleTopic = "saic/user@example.com/vehicles/FAKEVN00000000001";
+        var databaseName = Guid.NewGuid().ToString();
+        await using var services = new ServiceCollection()
+            .AddDbContext<AppDbContext>(o => o.UseInMemoryDatabase(databaseName))
+            .AddScoped<IVehicleRepository, VehicleRepository>()
+            .AddScoped<ITelemetryRepository>(sp => new TelemetryRepository(sp.GetRequiredService<AppDbContext>()))
+            .AddScoped<INotificationRepository, NotificationRepository>()
+            .AddScoped<ICommutePlaceRepository, CommutePlaceRepository>()
+            .BuildServiceProvider();
+        var published = new List<(string Topic, string Payload)>();
+        var handler = new TelemetryHandler(
+            NullLogger.Instance,
+            new VehicleResolver(services.GetRequiredService<IServiceScopeFactory>()),
+            new FakePushSender(),
+            WorkerLocalizer.Notifications(),
+            (topic, payload, _) => { published.Add((topic, payload)); return Task.CompletedTask; });
+
+        // Parked: the first reading only seeds the odometer baseline.
+        await handler.TryHandleAsync(new MqttMessage($"{vehicleTopic}/drivetrain/mileage", "1000", Retain: false), ct);
+        Assert.Empty(published);
+
+        // A rise far less than a drive is rounding, not a movement.
+        await handler.TryHandleAsync(new MqttMessage($"{vehicleTopic}/drivetrain/mileage", "1000.2", Retain: false), ct);
+        Assert.Empty(published);
+
+        // The car moves: the odometer rises far enough, and the gateway is asked for a live poll.
+        await handler.TryHandleAsync(new MqttMessage($"{vehicleTopic}/drivetrain/mileage", "1100", Retain: false), ct);
+        Assert.Equal(($"{vehicleTopic}/refresh/mode/set", "force"), Assert.Single(published));
+
+        // A further rise inside the cooldown does not ask again.
+        await handler.TryHandleAsync(new MqttMessage($"{vehicleTopic}/drivetrain/mileage", "1200", Retain: false), ct);
+        Assert.Single(published);
+    }
+
     // The gateway publishes a poll's basic status, the engine stopping among it, before that poll's
     // GPS fix. The spot it parked on is the fix that follows, not the previous poll's, which at
     // speed lies hundreds of metres back and read as the car having moved while parked.
