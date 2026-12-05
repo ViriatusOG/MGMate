@@ -273,6 +273,27 @@ describe('useNotifications', () => {
     expect(vi.mocked(notificationsApi.archive)).toHaveBeenCalledWith(7)
   })
 
+  it('archiveNotification() flips the flag before the API answers, so the row does not flicker back', async () => {
+    const item = makeNotification({ id: 5, isArchived: false })
+    vi.mocked(notificationsApi.list).mockResolvedValue([item])
+    let answer!: () => void
+    vi.mocked(notificationsApi.archive).mockReturnValue(
+      new Promise<void>((resolve) => (answer = resolve)),
+    )
+
+    const { useNotifications } = await import('@/composables/useNotifications')
+    const { fetchNotifications, archiveNotification, notifications } = useNotifications()
+    await fetchNotifications()
+
+    const action = archiveNotification(5)
+    // The request is still in flight, and the row is already hidden behind it.
+    expect(notifications.value.find((n) => n.id === 5)?.isArchived).toBe(true)
+
+    answer()
+    await action
+    expect(notifications.value.find((n) => n.id === 5)?.isArchived).toBe(true)
+  })
+
   it('deleteNotification() removes the notification from the list', async () => {
     vi.mocked(notificationsApi.list).mockResolvedValue([
       makeNotification({ id: 1 }),
@@ -299,6 +320,26 @@ describe('useNotifications', () => {
     await deleteNotification(9)
 
     expect(vi.mocked(notificationsApi.delete)).toHaveBeenCalledWith(9)
+  })
+
+  it('deleteNotification() removes the row before the API answers, so it does not flicker back', async () => {
+    vi.mocked(notificationsApi.list).mockResolvedValue([makeNotification({ id: 9 })])
+    let answer!: () => void
+    vi.mocked(notificationsApi.delete).mockReturnValue(
+      new Promise<void>((resolve) => (answer = resolve)),
+    )
+
+    const { useNotifications } = await import('@/composables/useNotifications')
+    const { fetchNotifications, deleteNotification, notifications } = useNotifications()
+    await fetchNotifications()
+
+    const action = deleteNotification(9)
+    // The request is still in flight, and the row is already gone from the list.
+    expect(notifications.value).toHaveLength(0)
+
+    answer()
+    await action
+    expect(notifications.value).toHaveLength(0)
   })
 
   it('archiveNotification() sets actionError and leaves the item unarchived when the API throws', async () => {

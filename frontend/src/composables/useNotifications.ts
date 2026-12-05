@@ -118,9 +118,18 @@ export function useNotifications() {
 
   const archiveNotification = (id: number) =>
     act('archive notification', async () => {
-      await notificationsApi.archive(id)
+      // Flip the flag before the request, not after: the panel hides the row while the Undo bar
+      // waits, and flipping it here keeps the row from flickering back into view while the
+      // request is in flight. A failure puts the old value back, and act() reports it.
       const n = notifications.value.find((n) => n.id === id)
+      const wasArchived = n?.isArchived ?? false
       if (n) n.isArchived = true
+      try {
+        await notificationsApi.archive(id)
+      } catch (err) {
+        if (n) n.isArchived = wasArchived
+        throw err
+      }
     })
 
   const archiveAllNotifications = () =>
@@ -132,9 +141,18 @@ export function useNotifications() {
 
   const deleteNotification = (id: number) =>
     act('delete notification', async () => {
-      await notificationsApi.delete(id)
-      notifications.value = notifications.value.filter((n) => n.id !== id)
+      // Remove before the request, not after, so the row does not flicker back into view while
+      // the request is in flight; a failure puts the list back exactly as it was.
+      const before = notifications.value
+      notifications.value = before.filter((n) => n.id !== id)
       syncBadge(unreadCount.value)
+      try {
+        await notificationsApi.delete(id)
+      } catch (err) {
+        notifications.value = before
+        syncBadge(unreadCount.value)
+        throw err
+      }
     })
 
   const deleteAllNotifications = () =>

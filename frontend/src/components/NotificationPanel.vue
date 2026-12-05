@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import '@/assets/notifications.css'
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onBeforeUnmount, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AppNotification } from '@/services/notificationsApi'
 import { useInfiniteScroll } from '@/composables/useInfiniteScroll'
@@ -100,6 +100,25 @@ const errorMessage = useErrorMessage()
 const showArchived = ref(false)
 const pendingBulk = ref<'archiveAll' | 'deleteAll' | null>(null)
 const bodyRef = ref<HTMLElement | null>(null)
+
+// The Active/Archived switch is the full ARIA tabs pattern: two tabs naming the list panel
+// below them, a roving tabindex so only the selected tab is in the tab order, and arrow keys
+// moving between the two (with two tabs, either arrow wraps to the other).
+const tabsUid = useId()
+const activeTabId = `${tabsUid}-tab-active`
+const archivedTabId = `${tabsUid}-tab-archived`
+const tabPanelId = `${tabsUid}-tabpanel`
+const activeTabRef = ref<HTMLButtonElement | null>(null)
+const archivedTabRef = ref<HTMLButtonElement | null>(null)
+
+function onTabKeydown(event: KeyboardEvent, fromArchived: boolean) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  showArchived.value = !fromArchived
+  nextTick(() => {
+    ;(fromArchived ? activeTabRef.value : archivedTabRef.value)?.focus()
+  })
+}
 
 // ── Undo ──────────────────────────────────────────────────────────
 // Archiving or deleting one notification hides it at once but only tells the server after the
@@ -423,28 +442,44 @@ useDialogFocus(panel, () => props.open)
 
           <div v-if="!loading && notifications.length > 0" class="notif-panel__tabs" role="tablist">
             <button
+              :id="activeTabId"
+              ref="activeTabRef"
               class="notif-panel__tab"
               role="tab"
               :aria-selected="!showArchived"
+              :aria-controls="tabPanelId"
+              :tabindex="!showArchived ? 0 : -1"
               :class="{ 'notif-panel__tab--active': !showArchived }"
               @click="showArchived = false"
+              @keydown="onTabKeydown($event, false)"
             >
               {{ t('notifications.active') }}
               <span v-if="activeCount > 0" class="notif-panel__count">{{ activeCount }}</span>
             </button>
             <button
+              :id="archivedTabId"
+              ref="archivedTabRef"
               class="notif-panel__tab"
               role="tab"
               :aria-selected="showArchived"
+              :aria-controls="tabPanelId"
+              :tabindex="showArchived ? 0 : -1"
               :class="{ 'notif-panel__tab--active': showArchived }"
               @click="showArchived = true"
+              @keydown="onTabKeydown($event, true)"
             >
               <font-awesome-icon icon="box-archive" />
               {{ t('notifications.archived') }}
             </button>
           </div>
 
-          <div ref="bodyRef" class="notif-panel__body">
+          <div
+            :id="tabPanelId"
+            ref="bodyRef"
+            class="notif-panel__body"
+            role="tabpanel"
+            :aria-labelledby="showArchived ? archivedTabId : activeTabId"
+          >
             <div v-if="loading" class="notif-panel__empty text-muted">
               <font-awesome-icon icon="spinner" spin />
               {{ t('common.loading') }}
