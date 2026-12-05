@@ -67,4 +67,22 @@ describe('useClimateSchedulesStore', () => {
     await store.updateSchedule('VIN1', 2, toRequest(schedule()))
     expect(store.actionError?.message).toBe('nope')
   })
+
+  it('keeps the second list when the first answer lands last', async () => {
+    const store = useClimateSchedulesStore()
+    const first = [schedule({ id: 1, startTime: '08:00' })]
+    const second = [schedule({ id: 2, startTime: '09:00' })]
+    let answerFirst!: (schedules: ClimateSchedule[]) => void
+    vi.mocked(climateScheduleApi.list)
+      .mockReturnValueOnce(new Promise<ClimateSchedule[]>((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce(second)
+
+    const a = store.fetchSchedules('VIN1')
+    const b = store.fetchSchedules('VIN2')
+    await b
+    answerFirst(first)
+    await a
+
+    expect(store.schedules).toEqual(second)
+  })
 })

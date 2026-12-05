@@ -204,6 +204,28 @@ describe('useVehicleStore - trips for the dashboard and statistics', () => {
     expect(store.latestTrip).toBeNull()
   })
 
+  it('drops the latest trip as soon as another vehicle is asked for', async () => {
+    const store = useVehicleStore()
+    const latest = { index: 0, id: null, points: [] } as unknown as Trip
+    vi.mocked(vehicleApi.latestTrip).mockResolvedValueOnce(latest)
+
+    await store.fetchLatestTrip('FAKEVN00000000001')
+    expect(store.latestTrip).toEqual(latest)
+
+    // A fetch for another car that has not answered yet: the first car's trip must not stay on
+    // the page under the second car's, neither while the fetch is in flight nor if it fails.
+    let answer!: (trip: Trip | undefined) => void
+    vi.mocked(vehicleApi.latestTrip).mockImplementationOnce(
+      () => new Promise<Trip | undefined>((resolve) => (answer = resolve)),
+    )
+    const pending = store.fetchLatestTrip('FAKEVN00000000002')
+    expect(store.latestTrip).toBeNull()
+
+    answer(undefined)
+    await pending
+    expect(store.latestTrip).toBeNull()
+  })
+
   it('keeps trip summaries apart from the map trips', async () => {
     const store = useVehicleStore()
     const summaries = [{ index: 0, id: 1, distanceKm: 12 }] as unknown as TripSummary[]

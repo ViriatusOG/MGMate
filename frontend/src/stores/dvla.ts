@@ -13,20 +13,29 @@ export const useDvlaStore = defineStore('dvla', () => {
   const available = ref<boolean | null>(null)
   const status = shallowRef<DvlaStatus | null>(null)
   const error = ref<Error | null>(null)
+  // The fetch in flight, and the car it was asked for: a second caller for the same car joins
+  // it, while another car's read is its own, and only the newest one writes the store.
   let inFlight: Promise<void> | null = null
+  let inFlightVin: string | null = null
+  let latest = 0
 
   /**
    * Reads the saved lookup again. Once the deployment said it has no key, it is not asked again.
    */
   async function fetchStatus(vin: string) {
     if (available.value === false) return
-    if (inFlight) return inFlight
+    if (inFlight && inFlightVin === vin) return inFlight
+    const call = ++latest
+    inFlightVin = vin
     inFlight = (async () => {
       try {
-        status.value = await dvlaApi.get(vin)
+        const result = await dvlaApi.get(vin)
+        if (call !== latest) return
+        status.value = result
         available.value = true
         error.value = null
       } catch (e) {
+        if (call !== latest) return
         if (e instanceof ApiError && e.code === DVLA_DISABLED_CODE) {
           available.value = false
           status.value = null
@@ -34,7 +43,7 @@ export const useDvlaStore = defineStore('dvla', () => {
           error.value = e as Error
         }
       } finally {
-        inFlight = null
+        if (call === latest) inFlight = null
       }
     })()
     return inFlight

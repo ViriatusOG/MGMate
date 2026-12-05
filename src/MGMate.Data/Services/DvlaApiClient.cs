@@ -103,6 +103,13 @@ public sealed class DvlaApiClient(
         if (root.ValueKind != JsonValueKind.Object)
             throw new DvlaUnavailableException("The DVLA answered with something other than data");
 
+        // Written out again rather than kept as sent, so what is stored is JSON and nothing else.
+        // Writing it out can come out longer than the answer that went in (escaping, padding the
+        // guard above measured); past the column's limit the raw record is dropped, as the fields
+        // MGMate uses are already taken from it and the card shows an empty record for it.
+        var record = JsonSerializer.Serialize(root);
+        if (record.Length > DvlaLimits.RecordMaxLength) record = "{}";
+
         return new DvlaVehicle(
             Text(root, "taxStatus"),
             Date(root, "taxDueDate"),
@@ -112,8 +119,7 @@ public sealed class DvlaApiClient(
             Text(root, "make"),
             Text(root, "colour"),
             Text(root, "fuelType"),
-            // Written out again rather than kept as sent, so what is stored is JSON and nothing else.
-            JsonSerializer.Serialize(root));
+            record);
     }
 
     private static string? Text(JsonElement root, string name) =>

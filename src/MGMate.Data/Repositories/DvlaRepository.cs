@@ -16,30 +16,25 @@ public class DvlaRepository(AppDbContext db) : IDvlaRepository
 
     public async Task SaveAsync(DvlaVehicleInfo info, CancellationToken ct = default)
     {
-        var row = await TrackedOrNewAsync(info.VehicleId, ct);
-        row.LicensePlate = info.LicensePlate;
-        row.Found = info.Found;
-        row.TaxStatus = info.TaxStatus;
-        row.TaxDueDate = info.TaxDueDate;
-        row.MotStatus = info.MotStatus;
-        row.MotExpiryDate = info.MotExpiryDate;
-        row.Make = info.Make;
-        row.Colour = info.Colour;
-        row.FuelType = info.FuelType;
-        row.RecordJson = info.RecordJson;
-        row.FetchedAt = info.FetchedAt;
-        row.LastError = info.LastError?.Truncate(DvlaLimits.ErrorMaxLength);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
         // The API and the Worker can both create a vehicle's first row at the same moment; the
         // loser of that race writes over the winner's row instead.
-        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        await db.RetryOnceOnUniqueViolationAsync(async () =>
         {
-            db.ChangeTracker.Clear();
-            await SaveAsync(info, ct);
-        }
+            var row = await TrackedOrNewAsync(info.VehicleId, ct);
+            row.LicensePlate = info.LicensePlate;
+            row.Found = info.Found;
+            row.TaxStatus = info.TaxStatus;
+            row.TaxDueDate = info.TaxDueDate;
+            row.MotStatus = info.MotStatus;
+            row.MotExpiryDate = info.MotExpiryDate;
+            row.Make = info.Make;
+            row.Colour = info.Colour;
+            row.FuelType = info.FuelType;
+            row.RecordJson = info.RecordJson;
+            row.FetchedAt = info.FetchedAt;
+            row.LastError = info.LastError?.Truncate(DvlaLimits.ErrorMaxLength);
+            await db.SaveChangesAsync(ct);
+        });
     }
 
     public async Task SetErrorAsync(int vehicleId, string licensePlate, string error, CancellationToken ct = default)

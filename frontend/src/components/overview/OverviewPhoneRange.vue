@@ -5,6 +5,7 @@ import { useVehicleStore } from '@/stores/vehicle'
 import { useUnits } from '@/composables/useUnits'
 import { formatNumber } from '@/utils/format'
 import { chargeSecondsLeft, formatChargeTimeLeft } from '@/utils/chargeTime'
+import { livePowerKw } from '@/utils/chargePower'
 import { runLabel } from '@/utils/climateSchedule'
 
 // How far the car goes, on a phone: the range first, the charge level as the scale under it, and
@@ -40,12 +41,7 @@ const socTone = computed(() => {
 
 const charging = computed(() => s.value?.isCharging === true)
 
-const powerKw = computed(() => {
-  const x = s.value
-  const hv = x?.hvPower ?? null
-  if (hv !== null && hv !== 0) return Math.abs(hv)
-  return x?.obcPowerThreePhase ?? x?.obcPowerSinglePhase ?? null
-})
+const powerKw = computed(() => livePowerKw(s.value))
 
 // The clock ticks so "at target by" keeps up between the car's reports.
 const now = ref(Date.now())

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useLoadingTracker } from '@/composables/useLoadingTracker'
+import { latestCall } from '@/utils/async'
 import {
   climateScheduleApi,
   type ClimateSchedule,
@@ -36,11 +37,19 @@ export const useClimateSchedulesStore = defineStore('climateSchedules', () => {
   const { loading, withLoading } = useLoadingTracker()
   const itemsError = ref<Error | null>(null)
   const actionError = ref<Error | null>(null)
+  // Switching cars quickly asks for two lists; only the newest answer may write the store.
+  const scheduleCalls = latestCall()
 
   async function fetchSchedules(vin: string) {
-    await withLoading(itemsError, async () => {
-      schedules.value = await climateScheduleApi.list(vin)
-    })
+    const call = scheduleCalls.begin()
+    await withLoading(
+      itemsError,
+      async () => {
+        const result = await climateScheduleApi.list(vin)
+        if (scheduleCalls.isCurrent(call)) schedules.value = result
+      },
+      () => scheduleCalls.isCurrent(call),
+    )
   }
 
   async function createSchedule(vin: string, req: ClimateScheduleRequest) {

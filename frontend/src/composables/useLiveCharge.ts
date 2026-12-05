@@ -2,6 +2,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useVehicleStore } from '@/stores/vehicle'
 import { activityApi, type ActivityTimeline } from '@/services/activityApi'
 import { chargeSecondsLeft } from '@/utils/chargeTime'
+import { livePowerKw } from '@/utils/chargePower'
 
 const DAY_MS = 86_400_000
 
@@ -17,19 +18,24 @@ export function useLiveCharge() {
 
   const timeline = ref<ActivityTimeline | null>(null)
   const now = ref(Date.now())
+  // Only the newest fetch writes the timeline, so an answer that lands last never draws an older
+  // day over it.
+  let timelineCall = 0
 
   async function loadDay() {
     const vin = store.activeVin
     if (!vin) return
+    const call = ++timelineCall
     now.value = Date.now()
     try {
-      timeline.value = await activityApi.timeline(
+      const result = await activityApi.timeline(
         vin,
         new Date(now.value - DAY_MS).toISOString(),
         new Date(now.value).toISOString(),
       )
+      if (call === timelineCall) timeline.value = result
     } catch {
-      timeline.value = null
+      if (call === timelineCall) timeline.value = null
     }
   }
 
@@ -46,7 +52,16 @@ export function useLiveCharge() {
     clearInterval(reload)
     clearInterval(tick)
   })
-  watch(() => store.activeVin, loadDay)
+  // Another car has another day of charging: its timeline is dropped as soon as it is asked for,
+  // so the first car's level line is not drawn under the second car's status while the fetch is
+  // in flight.
+  watch(
+    () => store.activeVin,
+    () => {
+      timeline.value = null
+      void loadDay()
+    },
+  )
   watch(
     () => s.value?.isCharging,
     (a, b) => {
@@ -79,12 +94,7 @@ export function useLiveCharge() {
     }
   })
 
-  const powerKw = computed(() => {
-    const x = s.value
-    const hv = x?.hvPower ?? null
-    if (hv !== null && hv !== 0) return Math.abs(hv)
-    return x?.obcPowerThreePhase ?? x?.obcPowerSinglePhase ?? null
-  })
+  const powerKw = computed(() => livePowerKw(s.value))
 
   // The MG reports DC rapid charging only by its power: no home or public AC point gives over 22 kW.
   const chargeKind = computed(() => {

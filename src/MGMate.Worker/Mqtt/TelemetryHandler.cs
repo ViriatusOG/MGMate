@@ -232,13 +232,16 @@ public sealed class TelemetryHandler(
     }
 
     /// <summary>
-    /// Asks the gateway for a live poll: the moment the engine is seen running, and the moment the
-    /// odometer moves. The gateway only starts following a drive (a live poll every 30 s, which is
-    /// where the route comes from) when MG sends a "vehicle started" message, and MG does not always
-    /// send one: not for a start with the phone's digital key, for one. The cached status read,
-    /// every 30 seconds, cannot catch the engine running (it does not carry the engine state),
-    /// so a rise on the odometer asks the gateway to follow the drive; a live poll that sees the
-    /// car running makes the gateway follow it from there.
+    /// Asks the gateway for a live poll: the moment the engine is seen running, and — for a drive MG
+    /// never announced, where the engine state is never seen — the moment the odometer moves. The
+    /// gateway only starts following a drive (a live poll every 30 s, which is where the route comes
+    /// from) when MG sends a "vehicle started" message, and MG does not always send one: not for a
+    /// start with the phone's digital key, for one. The cached status read, every 30 seconds, cannot
+    /// catch the engine running (it does not carry the engine state), so a rise on the odometer asks
+    /// the gateway to follow the drive; a live poll that sees the car running makes the gateway follow
+    /// it from there. Once the engine is known running the odometer stops asking: the gateway was asked
+    /// at the start, or is following already, and the rises of one long drive would otherwise ask
+    /// again every five minutes and wake the car for polls it makes on its own.
     /// When the gateway is following already, this is one extra poll.
     /// </summary>
     internal async Task FollowTheDriveAsync(string saicUser, string vin, CancellationToken ct, string reason = "Engine seen running")
@@ -267,7 +270,9 @@ public sealed class TelemetryHandler(
     /// Follows the odometer across messages. A drive the gateway never followed shows up as the
     /// odometer moving, and a rise asks the gateway for a live poll the same way an engine start
     /// does: otherwise a drive MG never announced goes unfollowed. The first reading only seeds
-    /// the baseline, and a rise too small to be a drive is rounding or a late reading.
+    /// the baseline, and a rise too small to be a drive is rounding or a late reading. Once the
+    /// engine is known running the rises ask nothing: a drive whose engine was seen was asked for
+    /// at its start, or is one MG announced and the gateway follows on its own.
     /// </summary>
     // onMoved runs on the rise, before anything else, so a slow push service does not hold it up.
     internal async Task ObserveOdometerAsync(string vin, TelemetrySnapshot snapshot, Func<Task>? onMoved = null)
@@ -277,6 +282,12 @@ public sealed class TelemetryHandler(
         var hadPrevious = _lastOdometerKm.TryGetValue(vin, out var previous);
         _lastOdometerKm[vin] = km;
         if (!hadPrevious || km - previous < OdometerMoveThresholdKm) return;
+
+        // The trigger is for a drive MG never announced, where the engine state is never seen. A
+        // car whose engine is known running has been asked for at its start, or is one the gateway
+        // follows on its own announcement: asking again every five minutes across the drive would
+        // only wake the car for the polls it makes anyway.
+        if (_engineRunning.TryGet(vin, out var engineRunning) && engineRunning) return;
 
         if (onMoved is not null) await onMoved();
     }

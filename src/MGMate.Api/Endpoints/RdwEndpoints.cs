@@ -63,8 +63,12 @@ public static class RdwEndpoints
             }
 
             // The DVLA likewise, when this deployment has a key for it (DVLA_API_KEY). Its answer
-            // is read from GET /dvla.
-            if (plate is not null) await dvlaRefresher.RefreshAsync(vehicle, ct);
+            // is read from GET /dvla. A save that leaves the plate as it was does not spend another
+            // lookup on it — the DVLA's limit is tighter than the RDW's, and the Worker reads it
+            // again once the lookup is older than DVLA_REFRESH_HOURS. A changed plate has just had
+            // its old row deleted, so it is due and looked up straight away, as the RDW one is.
+            if (plate is not null && dvlaRefresher.IsDue(vehicle, await dvla.GetAsync(vehicle.Id, ct)))
+                await dvlaRefresher.RefreshAsync(vehicle, ct);
 
             // The plate is kept for any car, to show beside its name. Only a deployment that looks
             // plates up asks the RDW, and then straight away, so the card has something to show
