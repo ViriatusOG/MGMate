@@ -6,10 +6,11 @@ import en from '@/locales/en.json'
 import TripLogView from '../TripLogView.vue'
 import { tripLogApi, type TripLogEntry } from '@/services/tripLogApi'
 import { commutePlacesApi } from '@/services/commutePlacesApi'
-import { vehicleApi, type Vehicle } from '@/services/vehicleApi'
+import { vehicleApi, type Trip, type Vehicle } from '@/services/vehicleApi'
 import { downloadCsv } from '@/utils/download'
 import { useUiSettingsStore } from '@/stores/settingsUi'
 import { logEntry } from '@/services/__tests__/tripLogFixtures'
+import { trip } from '@/services/__tests__/tripFixtures'
 
 vi.mock('@/services/tripLogApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/services/tripLogApi')>()
@@ -39,7 +40,10 @@ vi.mock('@/services/commutePlacesApi', async (importOriginal) => {
 })
 
 vi.mock('@/services/vehicleApi', () => ({
-  vehicleApi: { list: vi.fn<() => Promise<Vehicle[]>>() },
+  vehicleApi: {
+    list: vi.fn<() => Promise<Vehicle[]>>(),
+    latestTrip: vi.fn<() => Promise<Trip | undefined>>(),
+  },
 }))
 
 vi.mock('@/utils/download', () => ({ downloadCsv: vi.fn<typeof downloadCsv>() }))
@@ -109,6 +113,7 @@ describe('TripLogView', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-19T12:00:00Z'))
     vi.mocked(vehicleApi.list).mockResolvedValue([car])
+    vi.mocked(vehicleApi.latestTrip).mockResolvedValue(undefined)
     vi.mocked(commutePlacesApi.list).mockResolvedValue([])
     vi.mocked(tripLogApi.log).mockResolvedValue(trips)
     vi.mocked(tripLogApi.editor).mockResolvedValue({
@@ -284,6 +289,88 @@ describe('TripLogView', () => {
     expect(wrapper.find('.trip-log-bulk').text()).toContain(
       '2 trips (85.0 km) have no purpose yet. Mark them all as:',
     )
+  })
+
+  it('shows the trip that is not saved yet above the days, and not once it is saved', async () => {
+    const live = trip({
+      id: null,
+      startedAt: '2026-10-19T07:00:00Z',
+      endedAt: '2026-10-19T07:35:00Z',
+      distanceKm: 42.5,
+      pointCount: 3,
+    })
+    vi.mocked(vehicleApi.latestTrip).mockResolvedValue(live)
+    const wrapper = await mountView()
+
+    const liveRow = wrapper.find('.ll-day--live')
+    expect(liveRow.exists()).toBe(true)
+    expect(liveRow.text()).toContain('Not saved yet')
+    expect(liveRow.text()).toContain('42.5 km')
+    expect(liveRow.text()).toContain('35 min')
+    expect(liveRow.text()).toContain('Mon, 19 Oct 2026')
+    // The saved trips are still listed below it.
+    expect(listedIds(wrapper)).toEqual(['Sat, 3 Oct 2026', 'Thu, 1 Oct 2026'])
+
+    vi.mocked(vehicleApi.latestTrip).mockResolvedValue({ ...live, id: 42 })
+    const saved = await mountView()
+    expect(saved.find('.ll-day--live').exists()).toBe(false)
+  })
+
+  it('leaves the live trip out when the viewed month does not contain it', async () => {
+    const live = trip({
+      id: null,
+      startedAt: '2026-10-19T07:00:00Z',
+      endedAt: '2026-10-19T07:35:00Z',
+    })
+    vi.mocked(vehicleApi.latestTrip).mockResolvedValue(live)
+    const wrapper = await mountView()
+    expect(wrapper.find('.ll-day--live').exists()).toBe(true)
+
+    // An older month pages to its own days: a trip of today has no place above them.
+    await wrapper.find('[aria-label="Previous month"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.ll-day--live').exists()).toBe(false)
+
+    // Back to the month the trip starts in, and it is shown again.
+    await wrapper.find('[aria-label="Next month"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.ll-day--live').exists()).toBe(true)
+  })
+
+  it('shows the saved trip in the log once the Worker saves it, without a reload', async () => {
+    const live = trip({
+      id: null,
+      startedAt: '2026-10-19T07:00:00Z',
+      endedAt: '2026-10-19T07:35:00Z',
+      distanceKm: 42.5,
+      pointCount: 3,
+    })
+    vi.mocked(vehicleApi.latestTrip).mockResolvedValue(live)
+    // The card asks for the latest trip again every minute while it shows; the test drives that
+    // clock itself instead of waiting a real minute.
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const wrapper = await mountView()
+    expect(wrapper.find('.ll-day--live').exists()).toBe(true)
+    // Mounting fetches the log more than once (the vin watch reloads once the car is known);
+    // what matters is that the save makes the page fetch it again.
+    const callsAtMount = vi.mocked(tripLogApi.log).mock.calls.length
+
+    // The Worker saves it: the next poll gets it back saved, and the log is fetched again so the
+    // trip is listed as an ordinary one.
+    vi.mocked(vehicleApi.latestTrip).mockResolvedValue({ ...live, id: 42 })
+    await vi.advanceTimersByTimeAsync(60_000)
+    await flushPromises()
+
+    expect(wrapper.find('.ll-day--live').exists()).toBe(false)
+    expect(vi.mocked(tripLogApi.log).mock.calls.length).toBe(callsAtMount + 1)
+  })
+
+  it('says there is nothing to show when there are no trips and no live one', async () => {
+    vi.mocked(tripLogApi.log).mockResolvedValue([])
+    const wrapper = await mountView()
+
+    expect(wrapper.find('.ll-day--live').exists()).toBe(false)
+    expect(wrapper.text()).toContain(en.tripLog.empty)
   })
 
   it('opens a trip inside the list when picked, and closes it when picked again', async () => {

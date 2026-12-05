@@ -862,7 +862,7 @@
   },
   "tripLog": {
     "title": "Trips",
-    "subtitle": "Record what each trip was for and export the log as a spreadsheet, with the addresses and odometer readings a tax trip log asks for. Trips appear here a few minutes after the car parks.",
+    "subtitle": "Record what each trip was for and export the log as a spreadsheet, with the addresses and odometer readings a tax trip log asks for. A trip the Worker has not saved yet is shown marked as not saved yet; it appears as an ordinary trip a few minutes after the car parks.",
     "year": "Year",
     "month": "Month",
     "wholeYear": "Whole year",
@@ -1028,7 +1028,9 @@
     "tripCount": "{n} trip | {n} trips",
     "showWholeYear": "Whole of {year}",
     "searchPlaceholder": "Place, note or purpose",
-    "searchResults": "No trips found | 1 trip found | {n} trips found"
+    "searchResults": "No trips found | 1 trip found | {n} trips found",
+    "notSavedYet": "Not saved yet",
+    "notSavedYetHint": "The Worker is still catching up, so this trip has not been saved yet. It appears in the log a few minutes after the car parks."
   },
   "tripEdit": {
     "title": "Edit route",

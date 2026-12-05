@@ -446,7 +446,84 @@ const detail = computed(() => {
   }
 })
 
+// ── The trip that is not saved yet ─────────────────────────
+
+// A trip the Worker has not saved yet is invisible in the log, which lists saved trips only.
+// It is shown here anyway, marked as unsaved, so a drive today is never invisible on the page:
+// the map and the dashboard show it live, and so does this one.
+const liveTrip = computed(() => {
+  // A search lists the saved trips that match its words; the live trip has no notes or purpose
+  // to match, so it is left out of the search.
+  const latest = vehicleStore.latestTrip
+  if (search.value || !latest || latest.id !== null) return null
+  // Only a trip that starts inside the period on show: the calendar, the day totals and the
+  // export are all scoped to the month (or the whole year), so an unsaved trip from today has
+  // no place above the days of an older month.
+  const start = new Date(latest.startedAt)
+  if (start.getFullYear() !== shownMonth.value.getFullYear()) return null
+  if (!wholeYear.value && start.getMonth() !== shownMonth.value.getMonth()) return null
+  return latest
+})
+
+const liveTripMeta = computed(() => {
+  const trip = liveTrip.value
+  if (!trip) return null
+  const ms = Date.parse(trip.endedAt) - Date.parse(trip.startedAt)
+  return {
+    title: formatDate(trip.startedAt, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }),
+    distance: units.value.format('distance', trip.distanceKm),
+    duration: ms > 0 ? formatDurationMs(ms, t) : null,
+    points: trip.pointCount,
+  }
+})
+
 // ── Loading ───────────────────────────────────────────────
+
+// The Worker saves the trip a few minutes after the car parks, and nothing pushes that moment,
+// so while the card shows, the latest trip is asked for again now and then. When it comes back
+// saved, the watch on latestTrip's id reloads the log and the trip is listed as an ordinary one.
+const liveTripPollMs = 60_000
+let liveTripPoll: ReturnType<typeof setInterval> | null = null
+
+function stopLiveTripPoll() {
+  if (liveTripPoll !== null) {
+    clearInterval(liveTripPoll)
+    liveTripPoll = null
+  }
+}
+
+watch(
+  () => liveTrip.value !== null,
+  (showing) => {
+    stopLiveTripPoll()
+    const v = vin.value
+    if (showing && v) {
+      liveTripPoll = setInterval(() => void vehicleStore.fetchLatestTrip(v), liveTripPollMs)
+    }
+  },
+)
+
+// The moment the unsaved trip comes back saved, the log shows it: fetch the entries again,
+// without disturbing a trip picked open.
+watch(
+  () => vehicleStore.latestTrip?.id,
+  (id, was) => {
+    if (was === null && id !== null && id !== undefined) void load()
+  },
+)
+
+// A drive that has just ended shows its full length on the card straight away.
+watch(
+  () => vehicleStore.tripJustCompleted,
+  (completed) => {
+    if (completed && vin.value) void vehicleStore.fetchLatestTrip(vin.value)
+  },
+)
 
 function lookUpPlaces() {
   if (vin.value && placesShown.value) void store.resolvePlaces(vin.value, uiSettings.locale)
@@ -456,6 +533,7 @@ async function load() {
   await vehicleStore.fetchVehicles()
   if (!vin.value) return
   void commutePlaces.fetchPlaces(vin.value)
+  void vehicleStore.fetchLatestTrip(vin.value)
   await fetchEntries(vin.value)
   lookUpPlaces()
 }
@@ -512,6 +590,7 @@ watch(
 )
 
 onUnmounted(() => store.stopResolvingPlaces())
+onUnmounted(stopLiveTripPoll)
 
 function save(id: number, purpose: TripPurpose | null, notes: string | null) {
   if (vin.value) void store.updateEntry(vin.value, id, purpose, notes)
@@ -684,12 +763,26 @@ function exportCsv() {
         <div v-if="store.loadError" class="empty-state text-danger" role="alert">
           {{ errorMessage(store.loadError) }}
         </div>
-        <div v-else-if="!store.loading && listed.length === 0 && !search" class="empty-state">
+        <template v-if="!store.loadError">
+        <section v-if="liveTripMeta" class="ll-day ll-day--live" role="note">
+          <header class="ll-day__head">
+            <h2 class="ll-day__title">{{ liveTripMeta.title }}</h2>
+            <span class="ll-live-note">
+              <font-awesome-icon icon="clock" />{{ t('tripLog.notSavedYet') }}
+            </span>
+            <span class="ll-day__figures">
+              <strong v-if="liveTripMeta.distance">{{ liveTripMeta.distance }}</strong>
+              <span v-if="liveTripMeta.duration">{{ liveTripMeta.duration }}</span>
+              <span v-if="liveTripMeta.points">{{ liveTripMeta.points }} {{ t('trips.points') }}</span>
+            </span>
+          </header>
+          <p class="ll-live-tip">{{ t('tripLog.notSavedYetHint') }}</p>
+        </section>
+        <div v-if="!store.loading && listed.length === 0 && !search && !liveTripMeta" class="empty-state">
           {{ t('tripLog.empty') }}
         </div>
         <section
           v-for="day in days"
-          v-else
           :id="`trip-day-${day.key}`"
           :key="day.key"
           class="ll-day"
@@ -742,6 +835,7 @@ function exportCsv() {
             </TripLogItem>
           </ul>
         </section>
+        </template>
       </div>
     </div>
 
