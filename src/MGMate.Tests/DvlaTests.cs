@@ -129,6 +129,21 @@ public class DvlaApiClientTests
         Assert.Equal(new DateOnly(2027, 3, 4), vehicle!.MotExpiryDate);
     }
 
+    [Fact]
+    public async Task Vehicle_AnswerTooBigOnceWrittenOut_KeepsTheFieldsAndDropsTheRecord()
+    {
+        // Under the column's limit as the DVLA sent it, but every "<" in it is written out as six
+        // characters, so what would be stored passes the limit: the record is dropped, not saved
+        // over the column, and the fields MGMate uses are kept.
+        var pad = new string('<', 1500);
+        var handler = new FakeHttpHandler($$"""{"taxStatus":"Taxed","pad":"{{pad}}"}""");
+
+        var vehicle = await Client(handler).GetVehicleAsync("ABC1234", TestContext.Current.CancellationToken);
+
+        Assert.Equal("Taxed", vehicle!.TaxStatus);
+        Assert.Equal("{}", vehicle.RecordJson);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.BadRequest)]
@@ -279,6 +294,36 @@ public class DvlaRefresherTests
         Assert.Null(await DvlaTestServices.RefreshAsync(off, vehicle, ct));
         Assert.Null(await DvlaTestServices.RefreshAsync(on, plateless, ct));
         Assert.Empty(client.Requests);
+    }
+
+    // The plate endpoint asks a DVLA lookup only when it is due: a save that leaves the plate as
+    // it was must not spend another one on the DVLA's tighter limit.
+    [Fact]
+    public async Task IsDue_DecidesWhetherTheSavedLookupNeedsAskingAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var time = new FixedTimeProvider(Start);
+        await using var services = DvlaTestServices.Build(new FakeDvlaClient(), DvlaTestServices.Enabled, time);
+        var vehicle = await DvlaTestServices.AddVehicleAsync(services, "AB12CDE", ct);
+        await using var scope = services.CreateAsyncScope();
+        var refresher = scope.ServiceProvider.GetRequiredService<DvlaRefresher>();
+        var repository = scope.ServiceProvider.GetRequiredService<IDvlaRepository>();
+
+        // No lookup saved yet: due.
+        Assert.True(refresher.IsDue(vehicle, await repository.GetAsync(vehicle.Id, ct)));
+
+        await DvlaTestServices.RefreshAsync(services, vehicle, ct);
+        var info = await repository.GetAsync(vehicle.Id, ct);
+
+        // Fresh, and for this plate: not due.
+        Assert.False(refresher.IsDue(vehicle, info));
+
+        // Older than the refresh interval: due again.
+        time.Advance(DvlaTestServices.Enabled.RefreshInterval + TimeSpan.FromMinutes(1));
+        Assert.True(refresher.IsDue(vehicle, info));
+
+        // The lookup belongs to another plate: due.
+        Assert.True(refresher.IsDue(new Vehicle { Id = vehicle.Id, LicensePlate = "GH67IJK" }, info));
     }
 }
 
