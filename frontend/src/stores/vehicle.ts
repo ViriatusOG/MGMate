@@ -11,28 +11,13 @@ import {
   type CommandResult,
 } from '@/services/vehicleApi'
 import { browserTimeZone } from '@/utils/dates'
+import { latestCall } from '@/utils/async'
 import { useUiSettingsStore } from '@/stores/settingsUi'
 import { useLoadingTracker } from '@/composables/useLoadingTracker'
 
 // Defined with the API contract it comes from; re-exported here because every view reads the
 // vehicle's type through this store.
 export type { VehicleType }
-
-/**
- * Numbers the calls of one fetch action so only the newest one writes the store. Switching the
- * map's period twice quickly sends two requests; without this the first answer arriving last
- * would show the wrong period. `supersede` drops the call in flight without starting a new one.
- */
-function latestCall() {
-  let latest = 0
-  return {
-    begin: () => ++latest,
-    isCurrent: (call: number) => call === latest,
-    supersede: () => {
-      latest++
-    },
-  }
-}
 
 export const useVehicleStore = defineStore('vehicle', () => {
   const uiSettings = useUiSettingsStore()
@@ -47,6 +32,8 @@ export const useVehicleStore = defineStore('vehicle', () => {
   // Separate from `trips`, which the map fills with a period of trips and all their fixes: the
   // dashboard needs only the newest trip, and the statistics page only the figures of a period.
   const latestTrip = shallowRef<Trip | null>(null)
+  // The car the latest trip above belongs to, so a fetch for another one clears it first.
+  const latestTripForVin = ref<string | null>(null)
   const tripSummaries = shallowRef<TripSummary[]>([])
   const { loading, withLoading } = useLoadingTracker()
   const sendingCount = ref(0)
@@ -165,6 +152,10 @@ export const useVehicleStore = defineStore('vehicle', () => {
   }
 
   async function fetchLatestTrip(vin: string) {
+    // The trip belongs to one car: asking for another one's must not leave the previous car's
+    // trip on the page until the new answer lands, or at all if the fetch fails.
+    if (latestTripForVin.value !== null && latestTripForVin.value !== vin) latestTrip.value = null
+    latestTripForVin.value = vin
     const call = latestTripCalls.begin()
     await withLoading(
       latestTripError,
