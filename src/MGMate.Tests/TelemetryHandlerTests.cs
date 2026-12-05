@@ -393,6 +393,80 @@ public class TelemetryHandlerTests
         Assert.Single(published);
     }
 
+    // A drive whose engine was seen running: the start asked for the live poll, as always, and the
+    // gateway follows from there. The odometer keeps rising across the drive, and asks nothing —
+    // asking again every five minutes would wake the car for the polls the gateway makes on its own.
+    [Fact]
+    public async Task OdometerMoving_WithEngineSeenRunning_AskNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string vehicleTopic = "saic/user@example.com/vehicles/FAKEVN00000000001";
+        var databaseName = Guid.NewGuid().ToString();
+        await using var services = new ServiceCollection()
+            .AddDbContext<AppDbContext>(o => o.UseInMemoryDatabase(databaseName))
+            .AddScoped<IVehicleRepository, VehicleRepository>()
+            .AddScoped<ITelemetryRepository>(sp => new TelemetryRepository(sp.GetRequiredService<AppDbContext>()))
+            .AddScoped<INotificationRepository, NotificationRepository>()
+            .AddScoped<ICommutePlaceRepository, CommutePlaceRepository>()
+            .BuildServiceProvider();
+        var published = new List<(string Topic, string Payload)>();
+        var handler = new TelemetryHandler(
+            NullLogger.Instance,
+            new VehicleResolver(services.GetRequiredService<IServiceScopeFactory>()),
+            new FakePushSender(),
+            WorkerLocalizer.Notifications(),
+            (topic, payload, _) => { published.Add((topic, payload)); return Task.CompletedTask; });
+
+        // Parked first, so the start below is a transition and not the first reading: the engine
+        // seen running asks for the live poll, once.
+        await handler.TryHandleAsync(new MqttMessage($"{vehicleTopic}/drivetrain/running", "false", Retain: false), ct);
+        Assert.Empty(published);
+        await handler.TryHandleAsync(new MqttMessage($"{vehicleTopic}/drivetrain/running", "true", Retain: false), ct);
+        Assert.Equal(($"{vehicleTopic}/refresh/mode/set", "force"), Assert.Single(published));
+
+        // The drive goes on and the odometer rises across it: no rise asks for anything more.
+        var asked = 0;
+        Func<Task> onMoved = () => { asked++; return Task.CompletedTask; };
+        await handler.ObserveOdometerAsync("FAKEVN00000000001", new TelemetrySnapshot { OdometerKm = 1000 }, onMoved);
+        await handler.ObserveOdometerAsync("FAKEVN00000000001", new TelemetrySnapshot { OdometerKm = 1100 }, onMoved);
+        await handler.ObserveOdometerAsync("FAKEVN00000000001", new TelemetrySnapshot { OdometerKm = 1200 }, onMoved);
+        Assert.Equal(0, asked);
+        Assert.Single(published);
+    }
+
+    // The engine seen stopped is not the engine seen running: a rise after it — a drive MG never
+    // announced, begun without the start the gateway follows — still asks, the way it always has.
+    [Fact]
+    public async Task OdometerMoving_AfterEngineSeenStopped_StillAsks()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const string vehicleTopic = "saic/user@example.com/vehicles/FAKEVN00000000001";
+        var databaseName = Guid.NewGuid().ToString();
+        await using var services = new ServiceCollection()
+            .AddDbContext<AppDbContext>(o => o.UseInMemoryDatabase(databaseName))
+            .AddScoped<IVehicleRepository, VehicleRepository>()
+            .AddScoped<ITelemetryRepository>(sp => new TelemetryRepository(sp.GetRequiredService<AppDbContext>()))
+            .AddScoped<INotificationRepository, NotificationRepository>()
+            .AddScoped<ICommutePlaceRepository, CommutePlaceRepository>()
+            .BuildServiceProvider();
+        var published = new List<(string Topic, string Payload)>();
+        var handler = new TelemetryHandler(
+            NullLogger.Instance,
+            new VehicleResolver(services.GetRequiredService<IServiceScopeFactory>()),
+            new FakePushSender(),
+            WorkerLocalizer.Notifications(),
+            (topic, payload, _) => { published.Add((topic, payload)); return Task.CompletedTask; });
+
+        // Parked with the engine seen stopped: nothing asked, the state recorded.
+        await handler.TryHandleAsync(new MqttMessage($"{vehicleTopic}/drivetrain/running", "false", Retain: false), ct);
+        Assert.Empty(published);
+
+        // The next drive is one MG never announced: the odometer rising is all that shows it.
+        await handler.TryHandleAsync(new MqttMessage($"{vehicleTopic}/drivetrain/mileage", "1000", Retain: false), ct);
+        await handler.TryHandleAsync(new MqttMessage($"{vehicleTopic}/drivetrain/mileage", "1100", Retain: false), ct);
+        Assert.Equal(($"{vehicleTopic}/refresh/mode/set", "force"), Assert.Single(published));
+    }
+
     // The gateway publishes a poll's basic status, the engine stopping among it, before that poll's
     // GPS fix. The spot it parked on is the fix that follows, not the previous poll's, which at
     // speed lies hundreds of metres back and read as the car having moved while parked.

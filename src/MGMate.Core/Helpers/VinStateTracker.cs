@@ -27,4 +27,16 @@ public sealed class VinStateTracker<T>
             return hadPrevious;
         }
     }
+
+    /// <summary>
+    /// Returns the last value observed for <paramref name="vin"/> via <paramref name="current"/>, and
+    /// false when nothing has been observed for it yet.
+    /// </summary>
+    public bool TryGet(string vin, out T current)
+    {
+        lock (_lock)
+        {
+            return _state.TryGetValue(vin, out current!);
+        }
+    }
 }
