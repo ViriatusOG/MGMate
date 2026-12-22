@@ -12,12 +12,16 @@ import CarStatusList from './overview/CarStatusList.vue'
 import Mg4TopView from './overview/Mg4TopView.vue'
 import { useCarStatus } from './overview/useCarStatus'
 import type { LevelKind } from '@/composables/useStatisticsCharts'
-import { useTyrePressureThresholds } from '@/composables/useTyrePressureThresholds'
+import {
+  useGoodTyrePressure,
+  useTyrePressureThresholds,
+} from '@/composables/useTyrePressureThresholds'
 import { useUnits } from '@/composables/useUnits'
 import { evLevelVariant, fuelLevelVariant, type LevelVariant } from '@/utils/levels'
 
 const { t } = useI18n()
 const tyreThresholds = useTyrePressureThresholds()
+const goodPressure = useGoodTyrePressure()
 const units = useUnits()
 
 // Tapping a tyre's pressure opens its history, and tapping the fuel or battery level its own.
@@ -77,13 +81,15 @@ const tyrePressures = computed(() => ({
 }))
 
 // The colour bands, in the pressure unit this browser shows: the thresholds themselves are
-// configured in bar, which is what the car reports.
+// configured in bar, which is what the car reports. Front and rear are named apart when they differ.
 const tyreLegendParams = computed(() => {
   const u = units.value
   const value = (bar: number) => u.measure('pressure', bar)!.value
+  const front = value(goodPressure.value.front)
+  const rear = value(goodPressure.value.rear)
   return {
     low: value(tyreThresholds.value.lowBar),
-    good: value(tyreThresholds.value.goodBar),
+    good: front === rear ? front : `${front}/${rear}`,
     high: value(tyreThresholds.value.highBar),
     unit: u.symbol('pressure'),
   }

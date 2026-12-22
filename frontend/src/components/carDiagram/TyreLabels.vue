@@ -29,7 +29,11 @@ const labels = computed(() =>
       v-for="label in labels"
       :key="label.key"
       type="button"
-      :class="['tyre-label', `tyre-label--${label.suffix}`, `tyre-label--${variant(label.value)}`]"
+      :class="[
+        'tyre-label',
+        `tyre-label--${label.suffix}`,
+        `tyre-label--${variant(label.value, label.key)}`,
+      ]"
       :title="t(`vehicle.diagram.tyrePosition.${label.key}`)"
       :aria-label="
         t('tyreHistory.open', {

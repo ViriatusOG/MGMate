@@ -527,13 +527,13 @@
   <Config
     Name="Tyre Pressure - Good (bar)"
     Target="TYRE_PRESSURE_GOOD_BAR"
-    Default="2.6"
+    Default=""
     Mode=""
-    Description="Tyre pressure (bar) at and above which a tyre is shown green (healthy). Below this and above the low threshold, it is shown orange."
+    Description="Tyre pressure (bar) at and above which a tyre is shown green (healthy). Below this and above the low threshold, it is shown orange. Leave empty to start 0.05 bar under the recommended pressure (2.45 for the default 2.5)."
     Type="Variable"
     Display="advanced"
     Required="false"
-    Mask="false">2.6</Config>
+    Mask="false"></Config>
 
   <Config
     Name="Tyre Pressure - High (bar)"

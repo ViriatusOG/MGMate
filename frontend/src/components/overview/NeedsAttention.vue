@@ -39,10 +39,46 @@ interface Item {
 const props = defineProps<{ collapsed?: boolean }>()
 const expanded = ref(false)
 
+// Most urgent first: what makes the drive unsafe, what may keep the car from starting, then the
+// services, overdue before due soon.
 const items = computed<Item[]>(() => {
   const out: Item[] = []
-  for (const m of maintenance.items) {
-    if (m.dueStatus !== 'overdue' && m.dueStatus !== 'dueSoon') continue
+  const s = store.currentStatus
+  const tyres = [
+    ['frontLeft', s?.tyrePressureFrontLeft],
+    ['frontRight', s?.tyrePressureFrontRight],
+    ['rearLeft', s?.tyrePressureRearLeft],
+    ['rearRight', s?.tyrePressureRearRight],
+  ] as const
+  const soft = tyres.filter(([, bar]) => bar != null && bar < thresholds.value.lowBar)
+  if (soft.length > 0) {
+    out.push({
+      key: 'tyres',
+      tone: 'danger',
+      icon: 'circle-exclamation',
+      title: t('overview.attention.lowTyre', soft.length),
+      detail: soft
+        .map(
+          ([pos, bar]) =>
+            `${t(`vehicle.diagram.tyrePosition.${pos}`)} ${units.value.format('pressure', bar!)}`,
+        )
+        .join(' · '),
+      to: '/statistics',
+    })
+  }
+  if (s?.batteryVoltage != null && s.batteryVoltage < LOW_12V) {
+    out.push({
+      key: '12v',
+      tone: 'warning',
+      icon: 'car-battery',
+      title: t('overview.attention.low12v'),
+      detail: `${formatNumber(s.batteryVoltage, 1)} V`,
+      to: '/statistics',
+    })
+  }
+  const due = (status: 'overdue' | 'dueSoon') =>
+    maintenance.items.filter((m) => m.dueStatus === status)
+  for (const m of [...due('overdue'), ...due('dueSoon')]) {
     const parts: string[] = []
     if (m.nextDueDate)
       parts.push(
@@ -70,39 +106,6 @@ const items = computed<Item[]>(() => {
       ),
       detail: parts.join(' · ') || null,
       to: '/maintenance',
-    })
-  }
-  const s = store.currentStatus
-  if (s?.batteryVoltage != null && s.batteryVoltage < LOW_12V) {
-    out.push({
-      key: '12v',
-      tone: 'warning',
-      icon: 'car-battery',
-      title: t('overview.attention.low12v'),
-      detail: `${formatNumber(s.batteryVoltage, 1)} V`,
-      to: '/statistics',
-    })
-  }
-  const tyres = [
-    ['frontLeft', s?.tyrePressureFrontLeft],
-    ['frontRight', s?.tyrePressureFrontRight],
-    ['rearLeft', s?.tyrePressureRearLeft],
-    ['rearRight', s?.tyrePressureRearRight],
-  ] as const
-  const soft = tyres.filter(([, bar]) => bar != null && bar < thresholds.value.lowBar)
-  if (soft.length > 0) {
-    out.push({
-      key: 'tyres',
-      tone: 'danger',
-      icon: 'circle-exclamation',
-      title: t('overview.attention.lowTyre', soft.length),
-      detail: soft
-        .map(
-          ([pos, bar]) =>
-            `${t(`vehicle.diagram.tyrePosition.${pos}`)} ${units.value.format('pressure', bar!)}`,
-        )
-        .join(' · '),
-      to: '/statistics',
     })
   }
   return out

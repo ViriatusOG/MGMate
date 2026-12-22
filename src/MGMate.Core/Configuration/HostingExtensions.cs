@@ -73,13 +73,14 @@ public static class HostingExtensions
     {
         var section = configuration.GetSection("TyrePressure");
         var defaults = TyrePressureThresholds.Default;
+        var recommendedBar = DoubleOrDefault(section, "RecommendedBar", defaults.RecommendedBar);
 
         return services.AddSingleton(new TyrePressureThresholds(
             DoubleOrDefault(section, "LowBar", defaults.LowBar),
-            DoubleOrDefault(section, "GoodBar", defaults.GoodBar),
+            DoubleOrDefault(section, "GoodBar", TyrePressureThresholds.GoodBarFor(recommendedBar)),
             DoubleOrDefault(section, "HighBar", defaults.HighBar),
             DoubleOrDefault(section, "DropBar", defaults.DropBar),
-            DoubleOrDefault(section, "RecommendedBar", defaults.RecommendedBar)));
+            recommendedBar));
     }
 
     /// <summary>

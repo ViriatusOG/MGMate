@@ -19,8 +19,8 @@ const props = withDefaults(
     /** Set false when several buttons share one command key, so pending doesn't blank every label. */
     showPendingLabel?: boolean
     /**
-     * For a command someone could misuse with a phone left unlocked (opening the boot): the first
-     * tap only shows this label, and a second tap within a few seconds sends.
+     * For a command someone could misuse with a phone left unlocked (unlocking the car, opening
+     * the boot): the first tap only shows this label, and a second tap within a few seconds sends.
      */
     confirmLabel?: string
   }>(),
@@ -31,7 +31,8 @@ const emit = defineEmits<{ click: [] }>()
 
 // One button, so the confirmation has a single key.
 const confirmation = useTwoTapConfirm<true>()
-const armed = computed(() => confirmation.armed.value !== null)
+// The label can go while armed: the car may report itself unlocked between the two taps.
+const armed = computed(() => props.confirmLabel !== undefined && confirmation.armed.value !== null)
 const disarm = confirmation.disarm
 
 function onClick() {

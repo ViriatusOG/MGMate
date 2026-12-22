@@ -394,7 +394,7 @@ public class TelemetryHandlerTests
     }
 
     // A drive whose engine was seen running: the start asked for the live poll, as always, and the
-    // gateway follows from there. The odometer keeps rising across the drive, and asks nothing —
+    // gateway follows from there. The odometer keeps rising across the drive, and asks nothing:
     // asking again every five minutes would wake the car for the polls the gateway makes on its own.
     [Fact]
     public async Task OdometerMoving_WithEngineSeenRunning_AskNothing()
@@ -434,8 +434,8 @@ public class TelemetryHandlerTests
         Assert.Single(published);
     }
 
-    // The engine seen stopped is not the engine seen running: a rise after it — a drive MG never
-    // announced, begun without the start the gateway follows — still asks, the way it always has.
+    // The engine seen stopped is not the engine seen running: a rise after it (a drive MG never
+    // announced, begun without the start the gateway follows) still asks, the way it always has.
     [Fact]
     public async Task OdometerMoving_AfterEngineSeenStopped_StillAsks()
     {

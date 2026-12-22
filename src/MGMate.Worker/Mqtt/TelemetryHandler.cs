@@ -232,8 +232,8 @@ public sealed class TelemetryHandler(
     }
 
     /// <summary>
-    /// Asks the gateway for a live poll: the moment the engine is seen running, and — for a drive MG
-    /// never announced, where the engine state is never seen — the moment the odometer moves. The
+    /// Asks the gateway for a live poll: the moment the engine is seen running, and (for a drive MG
+    /// never announced, where the engine state is never seen) the moment the odometer moves. The
     /// gateway only starts following a drive (a live poll every 30 s, which is where the route comes
     /// from) when MG sends a "vehicle started" message, and MG does not always send one: not for a
     /// start with the phone's digital key, for one. The cached status read, every 30 seconds, cannot

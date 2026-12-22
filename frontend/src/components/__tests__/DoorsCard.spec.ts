@@ -54,12 +54,43 @@ function bootButton(wrapper: ReturnType<typeof mountCard>) {
     .find((b) => b.text() === 'Open' || b.text() === 'Tap again to open')!
 }
 
+function lockButton(wrapper: ReturnType<typeof mountCard>) {
+  return wrapper.findAll('button')[0]!
+}
+
 beforeEach(() => {
   send.mockReset()
   send.mockResolvedValue(true)
 })
 
 describe('DoorsCard', () => {
+  it('unlocks only at a second tap', async () => {
+    const wrapper = mountCard({ isLocked: true })
+
+    await lockButton(wrapper).trigger('click')
+    expect(send).not.toHaveBeenCalled()
+    expect(lockButton(wrapper).text()).toBe('Tap again to unlock')
+
+    await lockButton(wrapper).trigger('click')
+    expect(send.mock.lastCall!.slice(0, 3)).toEqual([VIN, 'lock', 'False'])
+  })
+
+  it('locks at one tap', async () => {
+    const wrapper = mountCard({ isLocked: false })
+
+    await lockButton(wrapper).trigger('click')
+    expect(send.mock.lastCall!.slice(0, 3)).toEqual([VIN, 'lock', 'True'])
+  })
+
+  it('shows Lock again when the car reports itself unlocked between the two taps', async () => {
+    const wrapper = mountCard({ isLocked: true })
+
+    await lockButton(wrapper).trigger('click')
+    await wrapper.setProps({ isLocked: false })
+
+    expect(lockButton(wrapper).text()).toBe('Lock')
+  })
+
   it('opens the boot only at a second tap, until the car reports it open', async () => {
     const wrapper = mountCard()
 

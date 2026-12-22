@@ -59,6 +59,15 @@ public class HostingExtensionsTests
         Assert.Equal(2.7, Resolve(Config(("TyrePressure:RecommendedBar", "2.7"))).RecommendedBar);
     }
 
+    // A tyre at the recommended pressure must read as fine, whatever that pressure is.
+    [Fact]
+    public void TyrePressureThresholds_GoodPressure_FollowsTheRecommendedOneUnlessSet()
+    {
+        Assert.Equal(2.45, Resolve(Config()).GoodBar);
+        Assert.Equal(2.65, Resolve(Config(("TyrePressure:RecommendedBar", "2.7"))).GoodBar);
+        Assert.Equal(2.6, Resolve(Config(("TyrePressure:RecommendedBar", "2.7"), ("TyrePressure:GoodBar", "2.6"))).GoodBar);
+    }
+
     [Fact]
     public void TyrePressureThresholds_ReadsDecimalsTheSameWayInEveryLocale()
     {

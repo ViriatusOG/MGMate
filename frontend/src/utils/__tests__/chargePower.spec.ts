@@ -19,8 +19,12 @@ describe('livePowerKw', () => {
   })
 
   it('falls back to the on-board charger when the high-voltage power is zero or absent', () => {
-    expect(livePowerKw(status({ hvPower: 0, obcPowerThreePhase: 3.2, obcPowerSinglePhase: 1.4 }))).toBe(3.2)
-    expect(livePowerKw(status({ hvPower: null, obcPowerThreePhase: null, obcPowerSinglePhase: 1.4 }))).toBe(1.4)
+    expect(
+      livePowerKw(status({ hvPower: 0, obcPowerThreePhase: 3.2, obcPowerSinglePhase: 1.4 })),
+    ).toBe(3.2)
+    expect(
+      livePowerKw(status({ hvPower: null, obcPowerThreePhase: null, obcPowerSinglePhase: 1.4 })),
+    ).toBe(1.4)
   })
 
   it('has nothing to show without a status or without any power figure', () => {

@@ -382,6 +382,7 @@
     "stopCharging": "Stop",
     "stopChargingLong": "Stop charging",
     "plugInFirst": "Plug the car in to start charging.",
+    "confirmUnlock": "Tap again to unlock",
     "confirmUnlockCable": "Tap again to unlock",
     "openBoot": "Open",
     "confirmOpenBoot": "Tap again to open",

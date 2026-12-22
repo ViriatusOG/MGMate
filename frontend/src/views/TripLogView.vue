@@ -764,77 +764,82 @@ function exportCsv() {
           {{ errorMessage(store.loadError) }}
         </div>
         <template v-if="!store.loadError">
-        <section v-if="liveTripMeta" class="ll-day ll-day--live" role="note">
-          <header class="ll-day__head">
-            <h2 class="ll-day__title">{{ liveTripMeta.title }}</h2>
-            <span class="ll-live-note">
-              <font-awesome-icon icon="clock" />{{ t('tripLog.notSavedYet') }}
-            </span>
-            <span class="ll-day__figures">
-              <strong v-if="liveTripMeta.distance">{{ liveTripMeta.distance }}</strong>
-              <span v-if="liveTripMeta.duration">{{ liveTripMeta.duration }}</span>
-              <span v-if="liveTripMeta.points">{{ liveTripMeta.points }} {{ t('trips.points') }}</span>
-            </span>
-          </header>
-          <p class="ll-live-tip">{{ t('tripLog.notSavedYetHint') }}</p>
-        </section>
-        <div v-if="!store.loading && listed.length === 0 && !search && !liveTripMeta" class="empty-state">
-          {{ t('tripLog.empty') }}
-        </div>
-        <section
-          v-for="day in days"
-          :id="`trip-day-${day.key}`"
-          :key="day.key"
-          class="ll-day"
-          :class="{ 'll-day--selected': selectedDay === day.key }"
-        >
-          <header class="ll-day__head">
-            <h2 class="ll-day__title">
-              {{
-                formatDate(day.date, {
-                  weekday: 'short',
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                })
-              }}
-            </h2>
-            <span class="text-sm text-muted">{{ dayFigures(day.items).trips }}</span>
-            <span class="ll-day__figures">
-              <span v-if="dayFigures(day.items).soc">{{ dayFigures(day.items).soc }}</span>
-              <strong v-if="dayFigures(day.items).distance">{{
-                dayFigures(day.items).distance
-              }}</strong>
-              <span v-if="dayFigures(day.items).duration">{{
-                dayFigures(day.items).duration
-              }}</span>
-              <span v-if="dayFigures(day.items).kwh">{{ dayFigures(day.items).kwh }}</span>
-              <span v-if="dayFigures(day.items).efficiency" class="ll-pill ll-pill--good">{{
-                dayFigures(day.items).efficiency
-              }}</span>
-              <span v-if="dayFigures(day.items).cost" class="ll-cost">{{
-                dayFigures(day.items).cost
-              }}</span>
-            </span>
-          </header>
-          <ul class="ll-list trip-log-list">
-            <TripLogItem
-              v-for="entry in day.items"
-              :key="entry.id"
-              :entry="entry"
-              :places-shown="placesShown"
-              :places-resolving="store.placesResolving"
-              :saving="store.saving.has(entry.id)"
-              :commute-places="commutePlaces.places"
-              :selected="selected?.id === entry.id"
-              @select="toggle(entry.id)"
-            >
-              <div v-if="selected?.id === entry.id && detail" class="ll-detail">
-                <TripLogDetail v-bind="detail.props" v-on="detail.on" />
-              </div>
-            </TripLogItem>
-          </ul>
-        </section>
+          <section v-if="liveTripMeta" class="ll-day ll-day--live" role="note">
+            <header class="ll-day__head">
+              <h2 class="ll-day__title">{{ liveTripMeta.title }}</h2>
+              <span class="ll-live-note">
+                <font-awesome-icon icon="clock" />{{ t('tripLog.notSavedYet') }}
+              </span>
+              <span class="ll-day__figures">
+                <strong v-if="liveTripMeta.distance">{{ liveTripMeta.distance }}</strong>
+                <span v-if="liveTripMeta.duration">{{ liveTripMeta.duration }}</span>
+                <span v-if="liveTripMeta.points"
+                  >{{ liveTripMeta.points }} {{ t('trips.points') }}</span
+                >
+              </span>
+            </header>
+            <p class="ll-live-tip">{{ t('tripLog.notSavedYetHint') }}</p>
+          </section>
+          <div
+            v-if="!store.loading && listed.length === 0 && !search && !liveTripMeta"
+            class="empty-state"
+          >
+            {{ t('tripLog.empty') }}
+          </div>
+          <section
+            v-for="day in days"
+            :id="`trip-day-${day.key}`"
+            :key="day.key"
+            class="ll-day"
+            :class="{ 'll-day--selected': selectedDay === day.key }"
+          >
+            <header class="ll-day__head">
+              <h2 class="ll-day__title">
+                {{
+                  formatDate(day.date, {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })
+                }}
+              </h2>
+              <span class="text-sm text-muted">{{ dayFigures(day.items).trips }}</span>
+              <span class="ll-day__figures">
+                <span v-if="dayFigures(day.items).soc">{{ dayFigures(day.items).soc }}</span>
+                <strong v-if="dayFigures(day.items).distance">{{
+                  dayFigures(day.items).distance
+                }}</strong>
+                <span v-if="dayFigures(day.items).duration">{{
+                  dayFigures(day.items).duration
+                }}</span>
+                <span v-if="dayFigures(day.items).kwh">{{ dayFigures(day.items).kwh }}</span>
+                <span v-if="dayFigures(day.items).efficiency" class="ll-pill ll-pill--good">{{
+                  dayFigures(day.items).efficiency
+                }}</span>
+                <span v-if="dayFigures(day.items).cost" class="ll-cost">{{
+                  dayFigures(day.items).cost
+                }}</span>
+              </span>
+            </header>
+            <ul class="ll-list trip-log-list">
+              <TripLogItem
+                v-for="entry in day.items"
+                :key="entry.id"
+                :entry="entry"
+                :places-shown="placesShown"
+                :places-resolving="store.placesResolving"
+                :saving="store.saving.has(entry.id)"
+                :commute-places="commutePlaces.places"
+                :selected="selected?.id === entry.id"
+                @select="toggle(entry.id)"
+              >
+                <div v-if="selected?.id === entry.id && detail" class="ll-detail">
+                  <TripLogDetail v-bind="detail.props" v-on="detail.on" />
+                </div>
+              </TripLogItem>
+            </ul>
+          </section>
         </template>
       </div>
     </div>

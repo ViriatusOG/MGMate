@@ -190,7 +190,7 @@ async function openTyreHistory() {
         v-for="x in TYRES"
         :key="x.position"
         class="ov-pcar__tyre"
-        :class="`is-${tyres.variant(pressures[x.position])}`"
+        :class="`is-${tyres.variant(pressures[x.position], x.position)}`"
         :title="t(`vehicle.diagram.tyrePosition.${x.position}`)"
       >
         <small>{{ x.short }}</small

@@ -132,7 +132,7 @@ only once a key is set.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `TYRE_PRESSURE_LOW_BAR` / `TYRE_PRESSURE_GOOD_BAR` / `TYRE_PRESSURE_HIGH_BAR` | `2.2` / `2.6` / `3.2` | Tyre pressure bands in bar, for the diagram's colours and the tyre notifications. Set them from your car's placard. |
+| `TYRE_PRESSURE_LOW_BAR` / `TYRE_PRESSURE_GOOD_BAR` / `TYRE_PRESSURE_HIGH_BAR` | `2.2` / `2.45` / `3.2` | Tyre pressure bands in bar, for the diagram's colours and the tyre notifications. A tyre is green from the good to the high value. Left unset, good is 0.05 under `TYRE_PRESSURE_RECOMMENDED_BAR`. Pressures set under Settings > Your car move the green band for that account. |
 | `TYRE_PRESSURE_DROP_BAR` | `0.15` | How far, in bar, one tyre may fall behind the other three over two weeks before it is reported as a possible slow puncture. `0` switches the alert off. |
 | `TYRE_PRESSURE_RECOMMENDED_BAR` | `2.5` | The maker's cold pressure in bar, drawn as the "Recommended" line on the tyre chart. The default is the MG4 EV handbook's figure: 2.5 bar (about 36 psi) front and rear on every wheel size, at normal load. Pressures set under Settings > Your car (summer and winter) take its place for that account. |
 | `AUX_BATTERY_LOW_VOLT` | `12.0` | 12V battery voltage a parked car is warned below, once several polls in a row show it. `0` switches the alert off. |

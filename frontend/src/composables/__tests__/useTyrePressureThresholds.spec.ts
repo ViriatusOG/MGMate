@@ -1,6 +1,12 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { pressureVariant, DEFAULT_TYRE_PRESSURE_THRESHOLDS } from '../useTyrePressureThresholds'
+import { createPinia, setActivePinia } from 'pinia'
+import { useUiSettingsStore } from '@/stores/settingsUi'
+import {
+  pressureVariant,
+  useGoodTyrePressure,
+  DEFAULT_TYRE_PRESSURE_THRESHOLDS,
+} from '../useTyrePressureThresholds'
 
 describe('pressureVariant', () => {
   it('returns unknown for null', () => {
@@ -16,6 +22,8 @@ describe('pressureVariant', () => {
   })
 
   it('returns ok at and above good, up to high', () => {
+    // MG's 36 psi, which is 2.48 bar.
+    expect(pressureVariant(2.48, DEFAULT_TYRE_PRESSURE_THRESHOLDS)).toBe('ok')
     expect(pressureVariant(2.6, DEFAULT_TYRE_PRESSURE_THRESHOLDS)).toBe('ok')
     expect(pressureVariant(3.2, DEFAULT_TYRE_PRESSURE_THRESHOLDS)).toBe('ok')
   })
@@ -28,6 +36,36 @@ describe('pressureVariant', () => {
     const custom = { ...DEFAULT_TYRE_PRESSURE_THRESHOLDS, lowBar: 2.4, goodBar: 2.55, highBar: 2.7 }
     expect(pressureVariant(2.5, custom)).toBe('warning')
     expect(pressureVariant(2.55, custom)).toBe('ok')
+  })
+})
+
+describe('useGoodTyrePressure', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("follows the account's own pressures per axle and season, else the deployment's", () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    setActivePinia(createPinia())
+    const good = useGoodTyrePressure()
+    expect(good.value).toEqual({ front: 2.45, rear: 2.45 })
+
+    const pair = (frontBar: number, rearBar: number) => ({ frontBar, rearBar })
+    useUiSettingsStore().tyrePressures = {
+      season: 'winter',
+      summer: pair(2.5, 2.5),
+      winter: pair(2.7, 2.9),
+    }
+    expect(good.value.front).toBeCloseTo(2.65, 6)
+    expect(good.value.rear).toBeCloseTo(2.85, 6)
+
+    // Never into the red band.
+    useUiSettingsStore().tyrePressures = {
+      season: 'summer',
+      summer: pair(2.2, 2.5),
+      winter: pair(2.7, 2.9),
+    }
+    expect(good.value.front).toBe(2.2)
   })
 })
 

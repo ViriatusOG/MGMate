@@ -80,6 +80,23 @@ describe('NeedsAttention', () => {
     expect(text).toContain('Front right')
   })
 
+  it('puts a soft tyre first, then the 12V battery, then services with the overdue one first', () => {
+    const wrapper = mountWith(
+      [
+        maintenanceItem({ id: 1, name: 'Tyre rotation', dueStatus: 'dueSoon' }),
+        maintenanceItem({ id: 2, name: 'Cabin air filter', dueStatus: 'overdue' }),
+      ],
+      { batteryVoltage: 11.6, tyrePressureFrontLeft: 1.4 },
+    )
+
+    expect(wrapper.findAll('.ov-attention__item b').map((b) => b.text())).toEqual([
+      'A tyre is low',
+      '12V battery is low',
+      'Cabin air filter is overdue',
+      'Tyre rotation is due soon',
+    ])
+  })
+
   it('shows the first only when collapsed, and the rest on request', async () => {
     const wrapper = mountWith(
       [

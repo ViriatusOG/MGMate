@@ -1,5 +1,6 @@
 import {
   pressureVariant,
+  useGoodTyrePressure,
   useTyrePressureThresholds,
   type PressureVariant,
 } from '@/composables/useTyrePressureThresholds'
@@ -18,15 +19,17 @@ export type TyrePosition = keyof TyrePressures
 /** How the diagram shows a tyre's pressure: its band, the colour of that band, and the reading. */
 export function useTyreDisplay() {
   const thresholds = useTyrePressureThresholds()
+  const good = useGoodTyrePressure()
   const units = useUnits()
 
-  function variant(bar: number | null): PressureVariant {
-    return pressureVariant(bar, thresholds.value)
+  function variant(bar: number | null, position: TyrePosition): PressureVariant {
+    const axle = position === 'frontLeft' || position === 'frontRight' ? 'front' : 'rear'
+    return pressureVariant(bar, { ...thresholds.value, goodBar: good.value[axle] })
   }
 
   // The status colours the tyre labels' borders and the legend use, so all three agree per theme.
-  function color(bar: number | null): string {
-    const v = variant(bar)
+  function color(bar: number | null, position: TyrePosition): string {
+    const v = variant(bar, position)
     if (v === 'danger') return 'var(--color-danger)'
     if (v === 'warning') return 'var(--color-warning)'
     if (v === 'ok') return 'var(--color-success)'

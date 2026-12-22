@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { ChargeSession } from '@/services/chargesApi'
 import type { TripLogEntry } from '@/services/tripLogApi'
-import { isEmptyMonth, monthChange, monthReports, reportEfficiency } from '@/utils/reports'
+import {
+  isEmptyMonth,
+  monthChange,
+  monthReports,
+  reportCostPer100Km,
+  reportEfficiency,
+} from '@/utils/reports'
 
 function trip(startedAt: string, km: number, extra: Partial<TripLogEntry> = {}): TripLogEntry {
   const start = new Date(startedAt)
@@ -61,6 +67,27 @@ describe('monthReports', () => {
     expect(oct).toMatchObject({ charges: 1, kwhCharged: 20, chargingMinutes: 60, chargingCost: 6 })
     expect(reportEfficiency(oct!)).toBeCloseTo(150, 6)
     expect(nov).toMatchObject({ trips: 1, km: 40, charges: 1, unpricedCharges: 1, chargingCost: 0 })
+  })
+})
+
+describe('reportCostPer100Km', () => {
+  const month = (charges: ChargeSession[]) =>
+    monthReports(new Date(2026, 9, 1), 1, [trip('2026-10-03T08:00', 200)], charges, figures)[0]!
+
+  it('divides what the charges cost by the distance', () => {
+    expect(reportCostPer100Km(month([charge('2026-10-05T21:00', { paidAmount: 6 })]))).toBe(3)
+  })
+
+  it('gives nothing while a charge has no price, or none cost anything', () => {
+    expect(
+      reportCostPer100Km(
+        month([
+          charge('2026-10-05T21:00', { paidAmount: 6 }),
+          charge('2026-10-06T21:00', { paidAmount: null }),
+        ]),
+      ),
+    ).toBeNull()
+    expect(reportCostPer100Km(month([]))).toBeNull()
   })
 })
 

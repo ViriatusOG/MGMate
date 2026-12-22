@@ -109,6 +109,15 @@ export function reportEfficiency(month: MonthReport): number | null {
   return month.kwhUsed > 0 && month.kwhUsedKm > 0 ? (month.kwhUsed * 1000) / month.kwhUsedKm : null
 }
 
+/**
+ * What 100 km cost, or null while any of the month's charges has no price: the priced ones alone
+ * over the whole distance would read too low.
+ */
+export function reportCostPer100Km(month: MonthReport): number | null {
+  if (month.unpricedCharges > 0 || month.km <= 0 || month.chargingCost <= 0) return null
+  return (month.chargingCost / month.km) * 100
+}
+
 /** True when nothing was driven or charged in the month. */
 export function isEmptyMonth(month: MonthReport): boolean {
   return month.trips === 0 && month.charges === 0

@@ -31,14 +31,14 @@ const indicators = computed(() =>
       :x2="tyre.x2"
       :y2="tyre.y2"
       class="tyre-indicator-line"
-      :stroke="color(tyre.value)"
+      :stroke="color(tyre.value, tyre.key)"
     />
     <circle
       :cx="tyre.x1"
       :cy="tyre.y1"
       r="5"
       class="tyre-indicator-dot"
-      :fill="color(tyre.value)"
+      :fill="color(tyre.value, tyre.key)"
     />
   </g>
 </template>

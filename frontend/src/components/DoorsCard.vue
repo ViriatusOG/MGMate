@@ -140,6 +140,7 @@ function openBoot() {
           :disabled="!vin"
           :icon="effectiveLocked ? 'lock-open' : 'lock'"
           :label="effectiveLocked ? t('control.unlock') : t('control.lock')"
+          :confirm-label="effectiveLocked ? t('control.confirmUnlock') : undefined"
           @click="handleLockToggle"
         />
       </div>

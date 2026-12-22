@@ -17,6 +17,7 @@ import {
   isEmptyMonth,
   monthChange,
   monthReports,
+  reportCostPer100Km,
   reportEfficiency,
   type MonthReport,
 } from '@/utils/reports'
@@ -249,7 +250,7 @@ const tiles = computed<Tile[]>(() => {
       make(
         'costPer100',
         'tag',
-        (r) => (r.km > 0 && r.chargingCost > 0 ? (r.chargingCost / r.km) * 100 : null),
+        reportCostPer100Km,
         (v) => ({
           value: money(units.value.symbol('distance') === 'mi' ? v * 1.609344 : v),
           unit: `/ 100 ${units.value.symbol('distance')}`,
@@ -258,7 +259,7 @@ const tiles = computed<Tile[]>(() => {
       ),
     )
   }
-  // The price per distance only means something once a month has a price.
+  // The price per distance only means something once every charge of a month has a price.
   return list.filter((tile) => tile.key !== 'costPer100' || tile.value !== '-')
 })
 
