@@ -184,4 +184,51 @@ public class ChargeRecorderTests
         Assert.Equal(7.7, charge.ChargerEnergyKwh!.Value, 2);
         Assert.Equal(0, await recorder.BackfillChargerEnergyAsync(vehicle.Id, ct));
     }
+
+    // A charge saved with the level left after driving off gets the one it reached; the owner's own
+    // fields stay, and a charge without readings any more is left alone.
+    [Fact]
+    public async Task EarlierCharges_GetTheLevelTheyReached()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var vehicle = new Vehicle { Vin = "FAKEVN00000000001" };
+        db.Vehicles.Add(vehicle);
+        await db.SaveChangesAsync(ct);
+        db.TelemetrySnapshots.AddRange(
+            new TelemetrySnapshot { VehicleId = vehicle.Id, RecordedAt = T0, IsCharging = true, EvSocPercent = 46 },
+            new TelemetrySnapshot { VehicleId = vehicle.Id, RecordedAt = T0.AddHours(5), IsCharging = true, EvSocPercent = 100 },
+            new TelemetrySnapshot { VehicleId = vehicle.Id, RecordedAt = T0.AddHours(5).AddMinutes(18), IsCharging = false, EvSocPercent = 95 });
+        db.ChargeSessions.AddRange(
+            new ChargeSession
+            {
+                VehicleId = vehicle.Id,
+                StartedAt = T0,
+                EndedAt = T0.AddHours(5),
+                SocStartPercent = 46,
+                SocEndPercent = 95,
+                EnergyAddedKwh = 35.4,
+                Notes = "Night rate",
+            },
+            new ChargeSession
+            {
+                VehicleId = vehicle.Id,
+                StartedAt = T0.AddDays(-30),
+                EndedAt = T0.AddDays(-30).AddHours(1),
+                SocStartPercent = 50,
+                SocEndPercent = 60,
+            });
+        await db.SaveChangesAsync(ct);
+
+        var telemetry = new TelemetryRepository(db);
+        var charges = new ChargeRepository(db, telemetry);
+        var recorder = new ChargeRecorder(telemetry, charges, NullLogger.Instance);
+
+        Assert.Equal(1, await recorder.CorrectEndLevelsAsync(vehicle.Id, T0.AddDays(1), ct));
+        var log = await charges.GetLogAsync(vehicle.Id, T0.AddDays(-40), T0.AddDays(1), ct);
+        Assert.Equal(new double?[] { 60, 100 }, log.Select(c => c.SocEndPercent).ToArray());
+        Assert.Equal((35.4, "Night rate"), (log[1].EnergyAddedKwh!.Value, log[1].Notes));
+        Assert.Equal(0, await recorder.CorrectEndLevelsAsync(vehicle.Id, T0.AddDays(1), ct));
+    }
 }

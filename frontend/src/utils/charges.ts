@@ -53,6 +53,18 @@ export function chargeMinutes(charge: Pick<ChargeSession, 'startedAt' | 'endedAt
   return Math.max(0, (Date.parse(charge.endedAt) - Date.parse(charge.startedAt)) / 60_000)
 }
 
+/**
+ * The average power into the battery over the charge, in kW: the measured energy over the time it
+ * took. Null without a measured energy or a duration.
+ */
+export function averagePowerKw(
+  charge: Pick<ChargeSession, 'startedAt' | 'endedAt' | 'energyAddedKwh'>,
+): number | null {
+  const minutes = chargeMinutes(charge)
+  if (charge.energyAddedKwh === null || charge.energyAddedKwh <= 0 || minutes <= 0) return null
+  return charge.energyAddedKwh / (minutes / 60)
+}
+
 export interface ChargeTotals {
   sessions: number
   kwh: number

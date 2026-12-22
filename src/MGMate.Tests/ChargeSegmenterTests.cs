@@ -49,6 +49,34 @@ public class ChargeSegmenterTests
         Assert.Null(Assert.Single(ChargeSegmenter.Segment(samples, T0.AddHours(3)).Closed).ChargerEnergyKwh);
     }
 
+    // Driving off a few minutes after a charge lowers the level again before the pause threshold.
+    [Fact]
+    public void DrivingOffSoonAfterACharge_KeepsTheLevelItReached()
+    {
+        var samples = new[]
+        {
+            S(0, true, soc: 46, powerKw: -6.5),
+            S(10, true, soc: 99, powerKw: -6.5),
+            S(12, false, soc: 100),
+            S(20, false, soc: 98),
+            S(28, false, soc: 95),
+            S(60, false, soc: 80),
+        };
+
+        var charge = Assert.Single(ChargeSegmenter.Segment(samples, T0.AddHours(3)).Closed);
+
+        Assert.Equal((46.0, 100.0), (charge.SocStartPercent!.Value, charge.SocEndPercent!.Value));
+    }
+
+    [Fact]
+    public void TheEndLevel_ComesFromWhicheverReadingsCarryOne()
+    {
+        Assert.Equal(60, ChargeSegmenter.EndLevel([S(0, true, soc: 60), S(5, true)], T0.AddMinutes(5)));
+        Assert.Equal(61, ChargeSegmenter.EndLevel([S(5, true), S(10, false, soc: 61)], T0.AddMinutes(5)));
+        Assert.Equal(60, ChargeSegmenter.EndLevel([S(5, true, soc: 60), S(40, false, soc: 90)], T0.AddMinutes(5)));
+        Assert.Null(ChargeSegmenter.EndLevel([S(5, true)], T0.AddMinutes(5)));
+    }
+
     [Fact]
     public void OneCharge_IsCutWithItsLevelsAndEnergy()
     {

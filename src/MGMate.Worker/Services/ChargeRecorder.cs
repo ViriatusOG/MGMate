@@ -76,4 +76,25 @@ public class ChargeRecorder(ITelemetryRepository telemetry, IChargeRepository ch
         }
         return filled;
     }
+
+    /// <summary>
+    /// Corrects charges saved with the level the car had already dropped to after driving off, instead
+    /// of the one the charge reached. The level is only ever raised, so a charge whose readings are no
+    /// longer kept stays as it was saved.
+    /// </summary>
+    /// <returns>How many charges were corrected.</returns>
+    public async Task<int> CorrectEndLevelsAsync(int vehicleId, DateTime now, CancellationToken ct)
+    {
+        var corrected = 0;
+        foreach (var session in await charges.GetLogAsync(vehicleId, DateTime.UnixEpoch, now, ct))
+        {
+            // The upper bound is exclusive; the second includes a reading right at the threshold.
+            var samples = await telemetry.GetChargeSamplesAsync(
+                vehicleId, session.StartedAt, session.EndedAt + ChargeSegmenter.PauseThreshold + TimeSpan.FromSeconds(1), ct);
+            if (ChargeSegmenter.EndLevel(samples, session.EndedAt) is not { } level || level <= session.SocEndPercent) continue;
+            await charges.SetEndLevelAsync(vehicleId, session.Id, level, ct);
+            corrected++;
+        }
+        return corrected;
+    }
 }

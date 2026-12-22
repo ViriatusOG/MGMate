@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChargeSession } from '@/services/chargesApi'
 import {
+  averagePowerKw,
   billedKwh,
   chargeEnergy,
   chargeLoss,
@@ -46,6 +47,17 @@ describe('chargeEnergy', () => {
   it('gives nothing without a capacity or a rise', () => {
     expect(chargeEnergy(charge({ energyAddedKwh: null }), null)).toBeNull()
     expect(chargeEnergy(charge({ energyAddedKwh: null, socEndPercent: 40 }), 64)).toBeNull()
+  })
+})
+
+describe('averagePowerKw', () => {
+  it('divides the measured energy by the time the charge took', () => {
+    expect(averagePowerKw(charge())).toBeCloseTo(6.5, 6)
+  })
+
+  it('gives nothing without a measured energy or a duration', () => {
+    expect(averagePowerKw(charge({ energyAddedKwh: null }))).toBeNull()
+    expect(averagePowerKw(charge({ endedAt: '2026-11-07T22:00:00Z' }))).toBeNull()
   })
 })
 

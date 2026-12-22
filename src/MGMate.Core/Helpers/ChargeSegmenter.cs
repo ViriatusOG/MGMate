@@ -87,7 +87,7 @@ public static class ChargeSegmenter
 
         var socStart = run.Where(s => s.RecordedAt <= startedAt && s.SocPercent is not null).Select(s => s.SocPercent).LastOrDefault()
                        ?? charging.Select(s => s.SocPercent).FirstOrDefault(v => v is not null);
-        var socEnd = tail.Select(s => s.SocPercent).LastOrDefault(v => v is not null);
+        var socEnd = EndLevel(tail, endedAt);
 
         var chargeType = ChargeTypeOf(charging);
         charging = ChargingPower(charging, chargeType);
@@ -112,6 +112,21 @@ public static class ChargeSegmenter
             StopReason = tail.Select(s => s.StopReason).LastOrDefault(r => !string.IsNullOrWhiteSpace(r)),
             SocTargetPercent = run.Select(s => s.SocTargetPercent).LastOrDefault(v => v is not null),
         };
+    }
+
+    /// <summary>
+    /// The charge level a charge ended at: the highest one reported from its last charging reading up
+    /// to <see cref="PauseThreshold"/> after it. The car may report its final level only once it has
+    /// stopped, but may also be driven off within that time, when the last level reported is already
+    /// lower than the one the charge reached. Null when no level was reported.
+    /// </summary>
+    /// <param name="samples">The charge's readings, oldest first, with those after it.</param>
+    /// <param name="endedAt">The charge's last charging reading.</param>
+    public static double? EndLevel(IReadOnlyList<ChargeSample> samples, DateTime endedAt)
+    {
+        var atEnd = samples.Where(s => s.RecordedAt <= endedAt).Select(s => s.SocPercent).LastOrDefault(v => v is not null);
+        var after = samples.Where(s => s.RecordedAt > endedAt && s.RecordedAt <= endedAt + PauseThreshold).Max(s => s.SocPercent);
+        return atEnd is { } a && after is { } b ? Math.Max(a, b) : atEnd ?? after;
     }
 
     /// <summary>

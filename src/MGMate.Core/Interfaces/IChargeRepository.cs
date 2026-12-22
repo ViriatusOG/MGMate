@@ -28,6 +28,8 @@ public interface IChargeRepository
 
     Task SetChargerEnergyAsync(int vehicleId, long id, double chargerEnergyKwh, CancellationToken ct = default);
 
+    Task SetEndLevelAsync(int vehicleId, long id, double socEndPercent, CancellationToken ct = default);
+
     /// <summary>Joins a charge with the next saved one: a plug-in the car reported as two.</summary>
     Task<ChargeMergeResult> MergeWithNextAsync(int vehicleId, long id, CancellationToken ct = default);
 }

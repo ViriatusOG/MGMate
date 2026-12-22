@@ -22,6 +22,7 @@ import {
   type ChargeSession,
 } from '@/services/chargesApi'
 import {
+  averagePowerKw,
   billedKwh,
   chargeEnergy,
   chargeLoss,
@@ -295,15 +296,10 @@ const sessionChart = computed(() => {
 
 const chartFigures = computed(() => {
   const points = chart.value ?? []
-  const power = points
-    .map((p) => p.powerKw)
-    .filter((v): v is number => v !== null)
-    .map(Math.abs)
   const temps = points
     .map((p) => p.outsideTemperature)
     .filter((v): v is number => v !== null && v !== undefined)
   return {
-    avgPower: power.length > 0 ? power.reduce((s, v) => s + v, 0) / power.length : null,
     tempLow: temps.length > 0 ? Math.min(...temps) : null,
     tempHigh: temps.length > 0 ? Math.max(...temps) : null,
   }
@@ -885,9 +881,9 @@ const monthStats = computed(() => {
                             }}
                           </dd>
                         </div>
-                        <div v-if="chartFigures.avgPower !== null">
+                        <div v-if="averagePowerKw(charge) !== null">
                           <dt>{{ t('charges.avgPower') }}</dt>
-                          <dd>{{ formatNumber(chartFigures.avgPower, 1) }} kW</dd>
+                          <dd>{{ formatNumber(averagePowerKw(charge)!, 1) }} kW</dd>
                         </div>
                         <div v-if="temperatureRange()">
                           <dt>{{ t('charges.outside') }}</dt>

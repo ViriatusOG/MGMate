@@ -52,6 +52,13 @@ public class ChargeRepository(AppDbContext db, ITelemetryRepository telemetry) :
         await db.SaveChangesAsync(ct);
     }
 
+    public async Task SetEndLevelAsync(int vehicleId, long id, double socEndPercent, CancellationToken ct = default)
+    {
+        if (await FindAsync(vehicleId, id, tracked: true, ct) is not { } session) return;
+        session.SocEndPercent = socEndPercent;
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<IReadOnlyList<ChargeSessionDto>> GetLogAsync(int vehicleId, DateTime from, DateTime to, CancellationToken ct = default)
     {
         var rows = await db.ChargeSessions

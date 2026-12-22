@@ -145,7 +145,8 @@ describe('ChargesView', () => {
 
     expect(chargesApi.chart).toHaveBeenCalledWith(car.vin, 2)
     const detail = wrapper.find('.charges__detail').text()
-    expect(detail).toContain('75.0 kW')
+    // 25 kWh in half an hour, whatever the chart's own readings average.
+    expect(detail).toContain('50.0 kW')
     expect(detail).toContain('Outside')
   })
 
