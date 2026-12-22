@@ -5,7 +5,7 @@ import DetailModal from './DetailModal.vue'
 import StatsChartCard from './StatsChartCard.vue'
 import { vehicleApi, type TyreHistory } from '@/services/vehicleApi'
 import { useVehicleStore } from '@/stores/vehicle'
-import { useStatisticsCharts } from '@/composables/useStatisticsCharts'
+import { useTyreChart } from '@/composables/useStatisticsCharts'
 import { useTyrePressureThresholds } from '@/composables/useTyrePressureThresholds'
 import { useUnits } from '@/composables/useUnits'
 import { useAsyncRequest } from '@/composables/useAsyncRequest'
@@ -41,15 +41,9 @@ watch(
   },
 )
 
-// The statistics page's own tyre chart, over these days.
 const grouping = ref<StatsGrouping>('day')
 const buckets = computed(() => bucketDays(history.value?.days ?? [], grouping.value))
-const charts = useStatisticsCharts(
-  buckets,
-  grouping,
-  computed(() => vehicleStore.effectiveVehicleType),
-)
-const tyreChart = computed(() => charts.value.find((c) => c.id === 'tyreChart')!)
+const tyreChart = useTyreChart(buckets, grouping)
 const hasReadings = computed(
   () =>
     history.value?.days.some(

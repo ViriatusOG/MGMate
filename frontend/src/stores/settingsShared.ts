@@ -38,33 +38,80 @@ export const CAR_COLOR_SCHEMES: CarColorScheme[] = [
   { id: 'purple', primary: '#8e24aa', secondary: '#6a1b9a' },
 ]
 
+/** The small figures at the foot of the statistics page. */
 export type StatsInsightId =
-  | 'periodDistance'
   | 'avgTripLength'
+  | 'avgSpeed'
+  | 'tripCount'
+  | 'costPerDistance'
+  | 'parkingLocations'
+  | 'electricShare'
   | 'climateUsage'
   | 'commutePattern'
   | 'batteryVoltageTrend'
-  | 'parkingLocations'
-  | 'electricShare'
-  | 'avgSpeed'
 
+/**
+ * The parts of the statistics page that can be moved or hidden. The figures at the top and the
+ * chart under them are the page itself, so they are not among them.
+ */
 export type StatsChartId =
-  | 'evChart'
-  | 'voltage12vChart'
-  | 'tyreChart'
-  | 'hybridSocChart'
-  | 'dailyKwhChart'
-  | 'distanceChart'
-  | 'rangeChart'
-  | 'temperatureChart'
+  | 'findings'
   | 'consumptionTempChart'
+  | 'drivePattern'
+  | 'tyreChart'
+  | 'voltage12vChart'
+  | 'temperatureChart'
+  | 'hybridSocChart'
+  | 'evChart'
 
 export interface StatsItemConfig<T extends string> {
   id: T
   visible: boolean
 }
 
-export const ALL_STATS_INSIGHT_IDS: StatsInsightId[] = [
+const STATS_INSIGHT_IDS: readonly StatsInsightId[] = [
+  'avgTripLength',
+  'avgSpeed',
+  'tripCount',
+  'costPerDistance',
+  'parkingLocations',
+  'electricShare',
+  'climateUsage',
+  'commutePattern',
+  'batteryVoltageTrend',
+]
+
+const STATS_CHART_IDS: readonly StatsChartId[] = [
+  'findings',
+  'consumptionTempChart',
+  'drivePattern',
+  'tyreChart',
+  'voltage12vChart',
+  'temperatureChart',
+  'hybridSocChart',
+  'evChart',
+]
+
+// Shown only when someone switches them on: too narrow to earn a place on everyone's page, or
+// said better by one of its charts.
+const INSIGHTS_OFF_BY_DEFAULT: ReadonlySet<StatsInsightId> = new Set([
+  'climateUsage',
+  'commutePattern',
+  'batteryVoltageTrend',
+])
+const CHARTS_OFF_BY_DEFAULT: ReadonlySet<StatsChartId> = new Set(['evChart'])
+
+export function defaultStatsInsights(): StatsItemConfig<StatsInsightId>[] {
+  return STATS_INSIGHT_IDS.map((id) => ({ id, visible: !INSIGHTS_OFF_BY_DEFAULT.has(id) }))
+}
+
+export function defaultStatsCharts(): StatsItemConfig<StatsChartId>[] {
+  return STATS_CHART_IDS.map((id) => ({ id, visible: !CHARTS_OFF_BY_DEFAULT.has(id) }))
+}
+
+// The layouts as this page had them before it was rebuilt. One left exactly so was never arranged
+// by anyone, only saved along with something else, so it gives way to the new page's own.
+const EARLIER_INSIGHTS: readonly string[] = [
   'periodDistance',
   'avgTripLength',
   'climateUsage',
@@ -74,8 +121,7 @@ export const ALL_STATS_INSIGHT_IDS: StatsInsightId[] = [
   'electricShare',
   'avgSpeed',
 ]
-
-export const ALL_STATS_CHART_IDS: StatsChartId[] = [
+const EARLIER_CHARTS: readonly string[] = [
   'evChart',
   'voltage12vChart',
   'tyreChart',
@@ -87,39 +133,34 @@ export const ALL_STATS_CHART_IDS: StatsChartId[] = [
   'consumptionTempChart',
 ]
 
-// Shown only when someone switches them on: too narrow to earn a tile on everyone's page.
-const INSIGHTS_OFF_BY_DEFAULT: ReadonlySet<StatsInsightId> = new Set([
-  'climateUsage',
-  'commutePattern',
-])
-
-export function defaultStatsInsights(): StatsItemConfig<StatsInsightId>[] {
-  return ALL_STATS_INSIGHT_IDS.map((id) => ({ id, visible: !INSIGHTS_OFF_BY_DEFAULT.has(id) }))
+function neverArranged(raw: unknown): boolean {
+  if (!Array.isArray(raw)) return false
+  const ids = raw.map((item) => item?.id).join()
+  if (ids !== EARLIER_INSIGHTS.join() && ids !== EARLIER_CHARTS.join()) return false
+  // Two of the figures were off by default, but saved as either.
+  return raw.every(
+    (item) => item.visible !== false || item.id === 'climateUsage' || item.id === 'commutePattern',
+  )
 }
 
-export function defaultStatsCharts(): StatsItemConfig<StatsChartId>[] {
-  return ALL_STATS_CHART_IDS.map((id) => ({ id, visible: true }))
-}
-
-export function loadStatsItems<T extends string>(raw: unknown, allIds: T[]): StatsItemConfig<T>[] {
+/**
+ * A stored layout: its known items in the order they were left, then whatever this version has
+ * that the layout was saved without, as it is by default.
+ */
+export function loadStatsItems<T extends string>(
+  raw: unknown,
+  defaults: StatsItemConfig<T>[],
+): StatsItemConfig<T>[] {
+  if (neverArranged(raw)) return defaults
+  const missing = new Map(defaults.map((item) => [item.id as string, item]))
   const result: StatsItemConfig<T>[] = []
-  const seen = new Set<T>()
-  if (Array.isArray(raw)) {
-    for (const item of raw) {
-      if (
-        typeof item?.id === 'string' &&
-        (allIds as string[]).includes(item.id) &&
-        !seen.has(item.id as T)
-      ) {
-        result.push({ id: item.id as T, visible: item.visible !== false })
-        seen.add(item.id as T)
-      }
-    }
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const known = missing.get(item?.id)
+    if (!known) continue
+    result.push({ id: known.id, visible: item.visible !== false })
+    missing.delete(known.id)
   }
-  for (const id of allIds) {
-    if (!seen.has(id)) result.push({ id, visible: true })
-  }
-  return result
+  return [...result, ...missing.values()]
 }
 
 /**

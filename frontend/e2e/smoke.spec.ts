@@ -56,7 +56,7 @@ test('opens the map view within the policy', async ({ page, cspViolations }) => 
 test('renders the statistics charts within the policy', async ({ page, cspViolations }) => {
   await open(page, '/statistics')
 
-  await expect(page.locator('.chart-container canvas').first()).toBeVisible()
+  await expect(page.locator('.explorer .time-chart__plot')).toBeVisible()
   expect(cspViolations).toEqual([])
 })
 

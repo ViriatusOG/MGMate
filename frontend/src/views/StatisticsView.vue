@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import '@/assets/statistics.css'
-import { onMounted, computed, defineAsyncComponent, ref, watch } from 'vue'
+import { onMounted, computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useVehicleStore } from '@/stores/vehicle'
+import { useCommutePlacesStore } from '@/stores/commutePlaces'
 import { useDashboardSettingsStore } from '@/stores/settingsDashboard'
 import { useUiSettingsStore } from '@/stores/settingsUi'
 import { defaultStatsInsights, defaultStatsCharts } from '@/stores/settingsShared'
 import type { StatsInsightId, StatsChartId } from '@/stores/settingsShared'
 import type { Quantity } from '@/utils/units'
-import { vehicleApi } from '@/services/vehicleApi'
-import type { VehicleAggregateStats } from '@/services/vehicleApi'
-import { tripLogApi, type TripLogEntry } from '@/services/tripLogApi'
 import { LMap, LMarker } from '@vue-leaflet/vue-leaflet'
 import { fitToPoints, type LeafletMap } from '@/utils/leaflet'
 import { useLeafletMap } from '@/composables/useLeafletMap'
@@ -20,34 +18,67 @@ import DetailModal from '@/components/DetailModal.vue'
 import ToolbarPanel from '@/components/ToolbarPanel.vue'
 import StatsPeriodFilter from '@/components/StatsPeriodFilter.vue'
 import StatsPeriodChips from '@/components/StatsPeriodChips.vue'
+import StatsFigureTiles from '@/components/StatsFigureTiles.vue'
+import StatsExplorer from '@/components/StatsExplorer.vue'
+import StatsDayPanel from '@/components/StatsDayPanel.vue'
+import StatsFindings from '@/components/StatsFindings.vue'
+import StatsConsumptionChart from '@/components/StatsConsumptionChart.vue'
+import StatsDrivePattern, {
+  BLOCK_HOURS,
+  type PatternCell,
+} from '@/components/StatsDrivePattern.vue'
+import StatsHealthCharts from '@/components/StatsHealthCharts.vue'
 import StatsMonthTable from '@/components/StatsMonthTable.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import SkeletonChart from '@/components/SkeletonChart.vue'
 import StatusCard from '@/components/StatusCard.vue'
-import StatsChartCard from '@/components/StatsChartCard.vue'
 import type EditableCardGridComponent from '@/components/EditableCardGrid.vue'
 import { DAY_MONTH, formatDate, formatDateTime, formatHour, formatNumber } from '@/utils/format'
 import { startOfLocalDay } from '@/utils/dates'
-import { resolveStatsPeriod, statsQuery } from '@/utils/statsPeriod'
-import { energyUnit } from '@/utils/energy'
-import { burnsFuel, plugsIn } from '@/utils/vehicleType'
+import { groupingFor, resolveStatsPeriod, type StatsGrouping } from '@/utils/statsPeriod'
+import { chargeEnergy, billedKwh } from '@/utils/charges'
+import { chargeCost, chargePlace, formatMoney } from '@/utils/tariff'
+import { burnsFuel, mayPlugIn } from '@/utils/vehicleType'
+import { commutePlaceAt } from '@/utils/commutePlaces'
+import { cityName, coordinateLabel, streetName } from '@/utils/places'
+import type { Place } from '@/services/mapApi'
 import {
   averageMovingSpeedKmh,
-  averageTripKm as averageTripDistanceKm,
   batteryVoltageChange,
-  bucketDays,
   hasDailyReadings,
-  hasSpeedReadings,
-  monthlyTotals,
   parkingSpots,
   peakDriveHour as peakTripHour,
-  totalDistanceKm,
 } from '@/utils/statistics'
+import {
+  addUp,
+  costPerKm,
+  coversRange,
+  daysIn,
+  earlierRange,
+  monthsOf,
+  pointsOf,
+  rangeDays,
+  rangeShift,
+  shiftRange,
+  startedIn,
+  statsCharges,
+  statsTrips,
+  type StatsFigures,
+  type StatsRange,
+  type StatsTrip,
+} from '@/utils/statsExplorer'
+import {
+  statsFindings,
+  TYRE_POSITIONS,
+  type StatsFactor,
+  type StatsFinding,
+  type TyrePosition,
+} from '@/utils/statsFindings'
 import { useUnits } from '@/composables/useUnits'
 import { useErrorMessage } from '@/composables/useErrorMessage'
-import { useStatisticsCharts } from '@/composables/useStatisticsCharts'
-import StatsPhoneSummary from '@/components/StatsPhoneSummary.vue'
-import { useMediaQuery } from '@/composables/useMediaQuery'
+import { useStatsData } from '@/composables/useStatsData'
+import { useStatsMetrics, type StatsMetricId } from '@/composables/useStatsMetrics'
+import { useStatsPointNames } from '@/composables/useStatsPointNames'
 import ViewHeader from '@/components/ViewHeader.vue'
 
 // Only edit mode rearranges the cards; the drag-and-drop library loads when it opens. The cast
@@ -58,22 +89,37 @@ const EditableCardGrid = defineAsyncComponent(
 
 const { t } = useI18n()
 const store = useVehicleStore()
+const placesStore = useCommutePlacesStore()
 const settings = useDashboardSettingsStore()
 const uiSettings = useUiSettingsStore()
 const units = useUnits()
 const errorMessage = useErrorMessage()
 
 const editMode = ref(false)
-const loading = ref(false)
-const aggregateStats = ref<VehicleAggregateStats | null>(null)
-// The period's saved trips with their consumption, for the chart against outside temperature.
-const tripLog = ref<TripLogEntry[]>([])
 
-// The days the page shows, from its own period (the map keeps its 7, 30 or 90 days).
+// ── The days on show ──────────────────────────────────────────
+
+// The days the page loads, from its own period (the map keeps its 7, 30 or 90 days).
 const period = computed(() => resolveStatsPeriod(uiSettings.statsPeriod))
+const data = useStatsData(period)
+const { loading, loadedAt, logError } = data
+
+const status = computed(() => store.currentStatus)
+const vehicleType = computed(() => store.effectiveVehicleType)
+const isPhev = computed(() => vehicleType.value === 'phev')
+const capacityKwh = computed(
+  () => store.hvBatteryCapacityKwh ?? status.value?.hvTotalCapacityKwh ?? null,
+)
+
+/** A part of the period zoomed in to: everything on the page then covers those days alone. */
+const zoom = ref<StatsRange | null>(null)
+const range = computed<StatsRange>(() => zoom.value ?? period.value)
+const grouping = computed<StatsGrouping>(() =>
+  zoom.value ? groupingFor(rangeDays(zoom.value)) : period.value.grouping,
+)
 
 const periodLabel = computed(() => {
-  const { first, last, since } = period.value
+  const { first, last, since } = range.value
   // A rolling period of hours starts at a time of day, not at midnight.
   if (since)
     return `${formatDateTime(since, { ...DAY_MONTH, hour: 'numeric', minute: '2-digit' })} - ${t('statistics.period.now')}`
@@ -86,97 +132,242 @@ const periodLabel = computed(() => {
   return `${from} - ${formatDate(last, { ...DAY_MONTH, year: 'numeric' })}`
 })
 
-const vin = computed(() => store.activeVin)
-const status = computed(() => store.currentStatus)
+const trips = computed(() => statsTrips(data.trips.value, vehicleType.value, capacityKwh.value))
+const charges = computed(() =>
+  statsCharges(data.charges.value, {
+    kwh: (charge) => chargeEnergy(charge, capacityKwh.value)?.kwh ?? null,
+    cost: (charge) =>
+      chargeCost(
+        charge,
+        billedKwh(charge, capacityKwh.value),
+        uiSettings.tariff,
+        placesStore.chargePlaces,
+      )?.amount ?? null,
+    atHome: (charge) => chargePlace(charge, placesStore.chargePlaces) === 'home',
+  }),
+)
 
-async function load() {
-  loading.value = true
-  try {
-    await store.fetchVehicles()
-    if (!vin.value) return
-    const query = statsQuery(period.value)
-    const [, , , , stats, trips] = await Promise.all([
-      store.fetchDailyStats(vin.value, query.fromDate, query.toDate),
-      store.fetchTripSummaries(vin.value, query.fromIso, query.toIso),
-      store.fetchStatus(vin.value),
-      store.fetchConfig(vin.value),
-      vehicleApi.stats(vin.value, query.fromIso, query.toIso),
-      // One chart among many: without it the rest of the page still shows.
-      tripLogApi
-        .log(vin.value, query.fromIso, query.toIso ?? new Date().toISOString())
-        .catch(() => [] as TripLogEntry[]),
-    ])
-    aggregateStats.value = stats
-    tripLog.value = trips
-  } finally {
-    loading.value = false
+const figuresOf = (part: StatsRange): StatsFigures =>
+  addUp(startedIn(trips.value, part), startedIn(charges.value, part), daysIn(data.days.value, part))
+
+const rangeTrips = computed(() => startedIn(trips.value, range.value))
+const rangeDaily = computed(() => daysIn(data.days.value, range.value))
+const figures = computed(() => figuresOf(range.value))
+const summaries = computed(() =>
+  zoom.value
+    ? startedIn(
+        store.tripSummaries.map((trip) => ({ trip, start: new Date(trip.startedAt) })),
+        zoom.value,
+      ).map(({ trip }) => trip)
+    : store.tripSummaries,
+)
+
+const points = computed(() => pointsOf(range.value, grouping.value))
+const pointNames = useStatsPointNames(points, grouping)
+const pointFigures = computed(() => points.value.map((point) => figuresOf(point.range)))
+const pointDays = computed(() => points.value.map((point) => daysIn(data.days.value, point.range)))
+
+// ── The stretch before ────────────────────────────────────────
+
+const comparing = ref(true)
+const beforeRange = computed(() => earlierRange(range.value, loadedAt.value))
+const hasBefore = computed(() => comparing.value && coversRange(data.days.value, beforeRange.value))
+const beforeFigures = computed(() => (hasBefore.value ? figuresOf(beforeRange.value) : null))
+const shift = computed(() => rangeShift(range.value))
+const pointsBefore = computed(() => {
+  if (!hasBefore.value) return null
+  // A rolling day ends at this hour yesterday, which only its own points know.
+  const parts = range.value.since
+    ? pointsOf(beforeRange.value, 'day').map((point) => point.range)
+    : points.value.map((point) => shiftRange(point.range, shift.value))
+  return parts.map(figuresOf)
+})
+
+// ── The chart and the day beside it ───────────────────────────
+
+const { metrics, consumption, rangeAt } = useStatsMetrics({
+  vehicleType,
+  capacityKwh,
+  currency: computed(() => uiSettings.tariff?.currency ?? 'GBP'),
+})
+const metricId = ref<StatsMetricId>('distance')
+const metric = computed(
+  () => metrics.value.find((m) => m.id === metricId.value) ?? metrics.value[0]!,
+)
+
+/** The point the pointer is on in any of the charts over time, which all follow it. */
+const pointer = ref<number | null>(null)
+const pickedKey = ref<string | null>(null)
+
+// The one picked, else the last with a trip in it: a parked week should not open on an empty day.
+const selected = computed(() => {
+  const picked = points.value.findIndex((point) => point.key === pickedKey.value)
+  if (picked !== -1) return picked
+  const driven = pointFigures.value.map((f) => f.trips > 0).lastIndexOf(true)
+  return driven !== -1 ? driven : points.value.length - 1
+})
+const selectedPoint = computed(() => points.value[selected.value]!)
+const selectedIsLong = computed(() => rangeDays(selectedPoint.value.range) > 1)
+
+function pick(index: number) {
+  pickedKey.value = points.value[index]?.key ?? null
+}
+
+function zoomTo(part: StatsRange | null) {
+  zoom.value = part && { first: part.first, last: part.last }
+  pickedKey.value = null
+  pointer.value = null
+  cell.value = null
+}
+
+function zoomToPoints(from: number, to: number) {
+  zoomTo({ first: points.value[from]!.range.first, last: points.value[to]!.range.last })
+}
+
+function endName(place: Place | null, lat: number, lng: number): string {
+  const own = commutePlaceAt(placesStore.places, lat, lng)
+  if (own) return own.label?.trim() || t(`tripLog.places.kind.${own.kind}`)
+  const known = uiSettings.placeNamesEnabled ? place : null
+  return streetName(known) ?? cityName(known) ?? coordinateLabel(lat, lng)
+}
+
+function routeName({ entry }: StatsTrip): string {
+  return t('statistics.fromTo', {
+    from: endName(entry.startPlace, entry.startLatitude, entry.startLongitude),
+    to: endName(entry.endPlace, entry.endLatitude, entry.endLongitude),
+  })
+}
+
+// ── Worth knowing, and the graphs it points to ────────────────
+
+const shortKm = computed(() =>
+  units.value.toMetric('distance', units.value.preferences.distance === 'mi' ? 5 : 8),
+)
+const factor = ref<StatsFactor>('temperature')
+const cell = ref<PatternCell | null>(null)
+const hiddenTyres = ref<TyrePosition[]>([])
+
+const isShown = (id: StatsChartId) =>
+  settings.statsCharts.some((item) => item.id === id && item.visible)
+
+// Only what has its graph on the page: its button would lead nowhere otherwise.
+const FINDING_CHART: Partial<Record<StatsFinding['id'], StatsChartId>> = {
+  cold: 'consumptionTempChart',
+  shortTrips: 'consumptionTempChart',
+  tyre: 'tyreChart',
+}
+const findings = computed(() =>
+  statsFindings({
+    trips: rangeTrips.value,
+    figures: figures.value,
+    days: rangeDaily.value,
+    onFuel: consumption.value.onFuel,
+    shortKm: shortKm.value,
+  }).filter(({ id }) => !FINDING_CHART[id] || isShown(FINDING_CHART[id])),
+)
+
+const explorerPart = ref<HTMLElement | null>(null)
+const consumptionPart = ref<HTMLElement | null>(null)
+const healthPart = ref<HTMLElement | null>(null)
+
+async function goTo(part: HTMLElement | null) {
+  await nextTick()
+  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  part?.scrollIntoView?.({ block: 'center', behavior: calm ? 'auto' : 'smooth' })
+  part?.focus({ preventScroll: true })
+}
+
+function openFinding(finding: StatsFinding) {
+  switch (finding.id) {
+    case 'cold':
+    case 'shortTrips':
+      factor.value = finding.id === 'cold' ? 'temperature' : 'length'
+      cell.value = null
+      void goTo(consumptionPart.value)
+      break
+    case 'publicCharging':
+    case 'busiestDay':
+      metricId.value = finding.id === 'publicCharging' ? 'cost' : 'distance'
+      void goTo(explorerPart.value)
+      break
+    case 'tyre':
+      hiddenTyres.value = TYRE_POSITIONS.filter((position) => position !== finding.position)
+      void goTo(healthPart.value)
+      break
   }
 }
 
-onMounted(load)
+const onlyInCell = computed(() => {
+  const picked = cell.value
+  if (!picked) return null
+  return (trip: StatsTrip) =>
+    trip.startKnown &&
+    trip.weekday === picked.weekday &&
+    Math.floor(trip.hour / BLOCK_HOURS) === picked.block
+})
+const cellName = computed(() =>
+  cell.value
+    ? `${formatDate(new Date(2024, 0, 1 + cell.value.weekday), { weekday: 'short' })} ${formatHour(cell.value.block * BLOCK_HOURS)}`
+    : null,
+)
+
+// ── Loading ───────────────────────────────────────────────────
+
+onMounted(data.load)
 // By its days rather than its preset: "this month" and a custom period can be the same days. The
 // last 24 hours also counts its start, so it differs from the custom days it shares.
 watch(
   () =>
     `${period.value.first.getTime()}-${period.value.last.getTime()}-${period.value.since?.getTime() ?? ''}`,
-  load,
+  () => {
+    zoomTo(null)
+    void data.load()
+  },
+)
+// Choosing the period that is already loaded is how one goes back to all of it.
+watch(
+  () => uiSettings.statsPeriod,
+  () => zoomTo(null),
 )
 
 // Trip just finished: refresh stats and trip list silently
 watch(
   () => store.tripJustCompleted,
   (completed) => {
-    if (completed) load()
+    if (completed) void data.load()
   },
 )
 
-const vehicleType = computed(() => store.effectiveVehicleType)
-const isPhev = computed(() => vehicleType.value === 'phev')
+// Whether there is anything to show for the period: readings from the car, or trips.
+const hasReadings = computed(() => hasDailyReadings(store.dailyStats))
+const hasPeriodData = computed(
+  () => hasReadings.value || store.tripSummaries.length > 0 || rangeTrips.value.length > 0,
+)
 
-// ── Icons ────────────────────────────────────────────────────
+// The month table, for more than a month: 30 days would only show the two halves of the months
+// they straddle.
+const months = computed(() =>
+  rangeDays(range.value) > 31
+    ? monthsOf(range.value).map((point) => ({ point, figures: figuresOf(point.range) }))
+    : [],
+)
+
+// ── The small figures ─────────────────────────────────────────
 
 const INSIGHT_ICONS: Record<StatsInsightId, string> = {
-  periodDistance: 'route',
   avgTripLength: 'car-side',
+  avgSpeed: 'gauge-high',
+  tripCount: 'route',
+  costPerDistance: 'coins',
   climateUsage: 'wind',
-  commutePattern: 'circle-info',
+  commutePattern: 'clock',
   batteryVoltageTrend: 'battery-three-quarters',
   parkingLocations: 'location-dot',
   electricShare: 'leaf',
-  avgSpeed: 'gauge-high',
 }
 
-// The period's days as chart points: per day, per week or per month, by how long it is.
-const grouping = computed(() => period.value.grouping)
-const buckets = computed(() => bucketDays(store.dailyStats, grouping.value))
-
-// Whether there is anything to show for the period: readings from the car, or trips.
-const hasReadings = computed(() => hasDailyReadings(store.dailyStats))
-const hasPeriodData = computed(() => hasReadings.value || store.tripSummaries.length > 0)
-
-// The month table, for a period longer than a month: the last 30 days would only show the two
-// halves of the months they straddle.
-const months = computed(() =>
-  monthlyTotals(store.tripSummaries, store.dailyStats, period.value.first, period.value.last),
-)
-const showMonths = computed(
-  () => period.value.days > 31 && months.value.length > 1 && hasPeriodData.value,
-)
-const monthEnergyUnit = computed(() => {
-  const type = vehicleType.value
-  return burnsFuel(type) || plugsIn(type) ? energyUnit(type) : null
-})
-
-// ── Insight computed values ───────────────────────────────────
-
-// Unrounded: the unit formatter rounds once, in the unit it shows.
-const periodDistanceKm = computed(() => totalDistanceKm(store.tripSummaries))
-const averageTripKm = computed(() => averageTripDistanceKm(store.tripSummaries))
-
-const climateUsagePct = computed(() => aggregateStats.value?.climateUsagePct ?? null)
-
 const peakDriveHour = computed(() => {
-  const hour = peakTripHour(store.tripSummaries)
+  const hour = peakTripHour(summaries.value)
   return hour === null ? null : formatHour(hour)
 })
 
@@ -185,30 +376,22 @@ const peakDriveHour = computed(() => {
 const standingSpot = computed(() => {
   const s = status.value
   if (s?.latitude == null || s.longitude == null) return null
-  if (period.value.last.getTime() < startOfLocalDay(new Date()).getTime()) return null
+  if (range.value.last.getTime() < startOfLocalDay(new Date()).getTime()) return null
   return { lat: s.latitude, lng: s.longitude }
 })
 
-// Shared with the parking-locations modal below - parkingLocations is just this list's count.
-const parkingCoordinates = computed(() => parkingSpots(store.tripSummaries, standingSpot.value))
+// Shared with the parking-locations modal below: the insight is just this list's count.
+const parkingCoordinates = computed(() => parkingSpots(summaries.value, standingSpot.value))
 const parkedAllPeriod = computed(
-  () => store.tripSummaries.length === 0 && parkingCoordinates.value.length > 0,
+  () => summaries.value.length === 0 && parkingCoordinates.value.length > 0,
 )
 
-const parkingLocations = computed(() => parkingCoordinates.value.length)
-
-const batteryVoltageTrend = computed(() => {
-  const delta = batteryVoltageChange(store.dailyStats)
-  return delta === null ? null : `${delta > 0 ? '+' : ''}${delta} V`
-})
-
 const batteryVoltageDisplay = computed(() => {
-  if (batteryVoltageTrend.value !== null) return batteryVoltageTrend.value
+  const delta = batteryVoltageChange(rangeDaily.value)
+  if (delta !== null) return `${delta > 0 ? '+' : ''}${delta} V`
   const v = status.value?.batteryVoltage
   return v != null ? `${formatNumber(v)} V` : null
 })
-
-const avgSpeedKmh = computed(() => averageMovingSpeedKmh(store.tripSummaries))
 
 const electricShareToday = computed(() => {
   const s = status.value
@@ -216,9 +399,83 @@ const electricShareToday = computed(() => {
   return Math.min(100, Math.round((s.mileageSinceLastCharge / s.mileageOfTheDay) * 100))
 })
 
-// ── Parking locations modal ───────────────────────────────────
+const costPerDistance = computed(() => {
+  const perKm = costPerKm(figures.value)
+  if (perKm === null) return null
+  // Per mile a mile's worth of kilometres.
+  return formatMoney(
+    perKm * units.value.toMetric('distance', 1),
+    uiSettings.tariff?.currency ?? 'GBP',
+    3,
+  )
+})
 
-const activeChartInfo = ref<StatsChartId | null>(null)
+interface InsightDef {
+  value: string | null
+  unit?: string
+  /** Whether the figure means anything for this car, and whether there is any of it to show. */
+  forThisCar: boolean
+  applicable: boolean
+}
+
+// An insight's value and unit from a metric figure, in the browser's units.
+function measuredInsight(quantity: Quantity, metricValue: number | null, decimals?: number) {
+  const m = units.value.measure(quantity, metricValue, { decimals })
+  return { value: m?.value ?? null, unit: units.value.symbol(quantity) }
+}
+
+const insightDefs = computed((): Record<StatsInsightId, InsightDef> => {
+  const { trips: count, km } = figures.value
+  const anyCar = { forThisCar: true, applicable: hasPeriodData.value }
+  const speed = averageMovingSpeedKmh(summaries.value)
+  const climate = data.aggregate.value?.climateUsagePct ?? null
+  return {
+    avgTripLength: { ...measuredInsight('distance', count > 0 ? km / count : null), ...anyCar },
+    // An average earns the decimal a live speed reading does without.
+    avgSpeed: {
+      ...measuredInsight('speed', speed, 1),
+      forThisCar: true,
+      applicable: speed !== null,
+    },
+    tripCount: { value: String(count), ...anyCar },
+    costPerDistance: {
+      value: costPerDistance.value,
+      unit: `/ ${units.value.symbol('distance')}`,
+      forThisCar: !consumption.value.onFuel,
+      applicable: costPerDistance.value !== null,
+    },
+    climateUsage: {
+      value: climate !== null ? `${climate}%` : null,
+      forThisCar: true,
+      // Counted over the whole period only, so it has nothing to say about a part of it.
+      applicable: hasPeriodData.value && zoom.value === null,
+    },
+    commutePattern: { value: peakDriveHour.value, ...anyCar },
+    batteryVoltageTrend: {
+      value: batteryVoltageDisplay.value,
+      forThisCar: true,
+      applicable: batteryVoltageDisplay.value !== null,
+    },
+    parkingLocations: {
+      value: String(parkingCoordinates.value.length),
+      forThisCar: true,
+      applicable: hasPeriodData.value || parkingCoordinates.value.length > 0,
+    },
+    electricShare: {
+      value: electricShareToday.value !== null ? `${electricShareToday.value}%` : null,
+      forThisCar: isPhev.value,
+      applicable: isPhev.value && status.value != null,
+    },
+  }
+})
+
+const shownInsights = computed(() =>
+  settings.statsInsights
+    .filter((item) => item.visible && insightDefs.value[item.id].applicable)
+    .map(({ id }) => ({ id, ...insightDefs.value[id] })),
+)
+
+// ── Parking locations modal ───────────────────────────────────
 
 const parkingModalOpen = ref(false)
 const { mapInstance: parkingMapInstance, bindMapReady: bindParkingMapReady } = useLeafletMap()
@@ -244,196 +501,61 @@ function onInsightClick(id: StatsInsightId) {
   if (id === 'parkingLocations') parkingModalOpen.value = true
 }
 
-// ── Insight card definitions ──────────────────────────────────
+// ── Layout ────────────────────────────────────────────────────
 
-interface InsightDef {
-  id: StatsInsightId
-  icon: string
-  title: string
-  description: string
-  value: string | null
-  unit?: string
-  vehicleApplicable: boolean
-  applicable: boolean
-  clickable?: boolean
+const CHART_ICONS: Record<StatsChartId, string> = {
+  findings: 'lightbulb',
+  consumptionTempChart: 'snowflake',
+  drivePattern: 'calendar-days',
+  tyreChart: 'gauge',
+  voltage12vChart: 'car-battery',
+  temperatureChart: 'temperature-half',
+  hybridSocChart: 'wave-square',
+  evChart: 'bolt',
 }
-
-// An insight's value and unit from a metric figure, in the browser's units.
-function measuredInsight(
-  quantity: Quantity,
-  metric: number | null,
-  decimals?: number,
-): Pick<InsightDef, 'value' | 'unit'> {
-  const m = units.value.measure(quantity, metric, { decimals })
-  return { value: m?.value ?? null, unit: units.value.symbol(quantity) }
-}
-
-const insightDefs = computed((): InsightDef[] => [
-  {
-    id: 'periodDistance' as StatsInsightId,
-    icon: INSIGHT_ICONS.periodDistance,
-    title:
-      uiSettings.statsPeriod.preset === 'thisMonth' || uiSettings.statsPeriod.preset === 'lastMonth'
-        ? t('statistics.insights.monthlyMileage')
-        : t('statistics.insights.distanceInRange'),
-    description: t('statistics.cardDesc.distanceInRange'),
-    ...measuredInsight('distance', periodDistanceKm.value),
-    vehicleApplicable: true,
-    applicable: hasPeriodData.value,
-  },
-  {
-    id: 'avgTripLength' as StatsInsightId,
-    icon: INSIGHT_ICONS.avgTripLength,
-    title: t('statistics.insights.avgTripLength'),
-    description: t('statistics.cardDesc.avgTripLength'),
-    ...measuredInsight('distance', averageTripKm.value),
-    vehicleApplicable: true,
-    applicable: hasPeriodData.value,
-  },
-  {
-    id: 'climateUsage' as StatsInsightId,
-    icon: INSIGHT_ICONS.climateUsage,
-    title: t('statistics.insights.climateUsage'),
-    description: t('statistics.cardDesc.climateUsage'),
-    value: climateUsagePct.value !== null ? `${climateUsagePct.value}%` : null,
-    vehicleApplicable: true,
-    applicable: hasPeriodData.value,
-  },
-  {
-    id: 'commutePattern' as StatsInsightId,
-    icon: INSIGHT_ICONS.commutePattern,
-    title: t('statistics.insights.commutePattern'),
-    description: t('statistics.cardDesc.commutePattern'),
-    value: peakDriveHour.value,
-    vehicleApplicable: true,
-    applicable: hasPeriodData.value,
-  },
-  {
-    id: 'batteryVoltageTrend' as StatsInsightId,
-    icon: INSIGHT_ICONS.batteryVoltageTrend,
-    title: t('statistics.insights.batteryVoltageTrend'),
-    description: t('statistics.cardDesc.batteryVoltageTrend'),
-    value: batteryVoltageDisplay.value,
-    vehicleApplicable: true,
-    applicable: hasReadings.value || status.value?.batteryVoltage != null,
-  },
-  {
-    id: 'parkingLocations' as StatsInsightId,
-    icon: INSIGHT_ICONS.parkingLocations,
-    title: t('statistics.insights.parkingLocations'),
-    description: t('statistics.cardDesc.parkingLocations'),
-    value: String(parkingLocations.value),
-    vehicleApplicable: true,
-    applicable: hasPeriodData.value || parkingLocations.value > 0,
-    clickable: true,
-  },
-  {
-    id: 'electricShare' as StatsInsightId,
-    icon: INSIGHT_ICONS.electricShare,
-    title: t('statistics.insights.electricShare'),
-    description: t('statistics.cardDesc.electricShare'),
-    value: electricShareToday.value !== null ? `${electricShareToday.value}%` : null,
-    vehicleApplicable: isPhev.value,
-    applicable: isPhev.value && status.value != null,
-  },
-  {
-    id: 'avgSpeed' as StatsInsightId,
-    icon: INSIGHT_ICONS.avgSpeed,
-    title: t('statistics.insights.avgSpeed'),
-    description: t('statistics.cardDesc.avgSpeed'),
-    // An average earns the decimal a live speed reading does without.
-    ...measuredInsight('speed', avgSpeedKmh.value, 1),
-    vehicleApplicable: true,
-    applicable: hasSpeedReadings(store.tripSummaries),
-  },
-])
-
-const insightDefMap = computed(() => new Map(insightDefs.value.map((d) => [d.id, d])))
-
-// Each insight in the user's order, with what it shows.
-const insightRows = computed(() =>
-  settings.statsInsights.map((item) => ({ item, def: insightDefMap.value.get(item.id)! })),
-)
-
-// On a phone the distance leads as one big number, the figures about the driving stand under it,
-// and whatever else the user has switched on follows as a list, in their order.
-const isPhone = useMediaQuery('(width <= 767px)')
-const PHONE_TILE_IDS: readonly StatsInsightId[] = ['avgTripLength', 'avgSpeed', 'commutePattern']
-
-const phoneSummary = computed(() => {
-  const shown = insightRows.value
-    .filter(({ item, def }) => item.visible && def.applicable)
-    .map(({ item, def }) => ({
-      id: item.id,
-      icon: def.icon,
-      label: def.title,
-      value: def.value,
-      unit: def.unit,
-      clickable: def.clickable === true,
-    }))
-  const trips = store.tripSummaries.length
-  return {
-    hero: shown.find((f) => f.id === 'periodDistance') ?? null,
-    note: trips > 0 ? t('tripLog.tripCount', { n: trips }, trips) : null,
-    // Three across leaves room for a short name only.
-    tiles: PHONE_TILE_IDS.flatMap((id) => shown.filter((f) => f.id === id)).map((f) => ({
-      ...f,
-      label: t(`statistics.phone.${f.id}`),
-    })),
-    rows: shown.filter((f) => f.id !== 'periodDistance' && !PHONE_TILE_IDS.includes(f.id)),
+const chartTitle = (id: StatsChartId): string => {
+  switch (id) {
+    case 'findings':
+      return t('statistics.findings.title')
+    case 'consumptionTempChart':
+      return t('statistics.factors.title')
+    case 'drivePattern':
+      return t('statistics.pattern.title')
+    case 'tyreChart':
+      return t('vehicle.tyres')
+    case 'voltage12vChart':
+      return t('statistics.voltage12vChart')
+    case 'temperatureChart':
+      return t('statistics.temperatureChart', { unit: units.value.symbol('temperature') })
+    case 'hybridSocChart':
+      return t('statistics.hybridSocChart')
+    case 'evChart':
+      return t('vehicle.evSoc')
   }
-})
+}
+// A plain hybrid's battery is a buffer, and a car without a tank has no levels to compare.
+const chartForThisCar = (id: StatsChartId) =>
+  id === 'hybridSocChart'
+    ? burnsFuel(vehicleType.value)
+    : id !== 'evChart' || mayPlugIn(vehicleType.value)
 
-// ── Charts ────────────────────────────────────────────────
-
-const chartDefs = useStatisticsCharts(
-  buckets,
-  grouping,
-  vehicleType,
-  tripLog,
-  computed(() => store.hvBatteryCapacityKwh ?? status.value?.hvTotalCapacityKwh ?? null),
+const DRIVING: readonly StatsChartId[] = ['consumptionTempChart', 'drivePattern']
+const shownCharts = computed(() =>
+  settings.statsCharts
+    .filter((item) => item.visible && chartForThisCar(item.id))
+    .map((item) => item.id),
 )
-const chartDefMap = computed(() => new Map(chartDefs.value.map((d) => [d.id, d])))
-
-// Each chart in the user's order, with what it shows.
-const chartRows = computed(() =>
-  settings.statsCharts.map((item) => ({ item, def: chartDefMap.value.get(item.id)! })),
+const drivingCharts = computed(() => shownCharts.value.filter((id) => DRIVING.includes(id)))
+const healthCharts = computed(() =>
+  shownCharts.value.filter((id) => id !== 'findings' && !DRIVING.includes(id)),
 )
-
-// The charts in three sections, each keeping the user's order within it.
-const CHART_SECTIONS: { key: string; charts: readonly StatsChartId[] }[] = [
-  { key: 'driving', charts: ['distanceChart', 'consumptionTempChart'] },
-  { key: 'energy', charts: ['evChart', 'hybridSocChart', 'dailyKwhChart', 'rangeChart'] },
-  { key: 'health', charts: ['voltage12vChart', 'tyreChart', 'temperatureChart'] },
-]
-
-const chartSections = computed(() =>
-  CHART_SECTIONS.map((section) => ({
-    key: section.key,
-    rows: chartRows.value.filter(
-      ({ item, def }) => section.charts.includes(item.id) && item.visible && def.applicable,
-    ),
-  })).filter((section) => section.rows.length > 0),
-)
-
-// ── Layout reset ──────────────────────────────────────────────
 
 function resetStatsLayout() {
   settings.statsInsights = defaultStatsInsights()
   settings.statsCharts = defaultStatsCharts()
 }
 
-const skeletonInsights = computed(() =>
-  settings.statsInsights.filter(
-    (i) => i.visible && insightDefMap.value.get(i.id)?.vehicleApplicable !== false,
-  ),
-)
-const skeletonChartCount = computed(
-  () =>
-    settings.statsCharts.filter(
-      (c) => c.visible && chartDefMap.value.get(c.id)?.vehicleApplicable !== false,
-    ).length || 3,
-)
+const skeletonInsights = computed(() => shownInsights.value.length || 4)
 </script>
 
 <template>
@@ -456,17 +578,12 @@ const skeletonChartCount = computed(
     </ViewHeader>
 
     <template v-if="loading">
-      <section class="stats-insights" :aria-label="t('statistics.insightsSectionLabel')">
-        <div class="status-grid">
-          <SkeletonCard
-            v-for="item in skeletonInsights"
-            :key="item.id"
-            :icon="INSIGHT_ICONS[item.id]"
-          />
-        </div>
-      </section>
-      <div class="stats-chart-grid">
-        <SkeletonChart v-for="n in skeletonChartCount" :key="n" />
+      <div class="stat-tiles">
+        <SkeletonCard v-for="m in metrics" :key="m.id" icon="chart-line" />
+      </div>
+      <SkeletonChart />
+      <div class="status-grid stats-skeleton-figures">
+        <SkeletonCard v-for="n in skeletonInsights" :key="n" icon="circle-info" />
       </div>
     </template>
 
@@ -482,146 +599,212 @@ const skeletonChartCount = computed(
         {{ t('dashboard.noData') }}
       </div>
 
+      <!-- Edit mode: the parts that can be moved or hidden, by name -->
+      <template v-else-if="editMode">
+        <h2 class="stats-heading">{{ t('statistics.layout.charts') }}</h2>
+        <p class="text-muted text-sm stats-layout-hint">{{ t('statistics.layout.hint') }}</p>
+        <EditableCardGrid
+          v-model="settings.statsCharts"
+          class="stats-edit-grid"
+          :is-shown="(item) => chartForThisCar(item.id)"
+          @toggle-visible="(item) => (item.visible = !item.visible)"
+        >
+          <template #default="{ item }">
+            <div class="card-slot__placeholder">
+              <font-awesome-icon :icon="CHART_ICONS[item.id]" />
+              <span>{{ chartTitle(item.id) }}</span>
+            </div>
+          </template>
+        </EditableCardGrid>
+
+        <h2 class="stats-heading stats-heading--next">{{ t('statistics.layout.figures') }}</h2>
+        <EditableCardGrid
+          v-model="settings.statsInsights"
+          class="status-grid status-grid--edit"
+          :is-shown="(item) => insightDefs[item.id].forThisCar"
+          @toggle-visible="(item) => (item.visible = !item.visible)"
+        >
+          <template #default="{ item }">
+            <StatusCard
+              v-if="insightDefs[item.id].applicable && insightDefs[item.id].value !== null"
+              :icon="INSIGHT_ICONS[item.id]"
+              :label="t(`statistics.insights.${item.id}`)"
+              :value="insightDefs[item.id].value"
+              :unit="insightDefs[item.id].unit"
+            />
+            <div v-else class="card-slot__placeholder">
+              <font-awesome-icon :icon="INSIGHT_ICONS[item.id]" />
+              <span>{{ t(`statistics.insights.${item.id}`) }}</span>
+            </div>
+          </template>
+        </EditableCardGrid>
+
+        <button class="btn btn-outline-secondary mt-3" @click="resetStatsLayout">
+          <font-awesome-icon icon="rotate-left" />
+          {{ t('dashboard.resetLayout') }}
+        </button>
+      </template>
+
       <template v-else>
-        <!-- ── Insights ──────────────────────────────────── -->
-        <section class="stats-insights" :aria-label="t('statistics.insightsSectionLabel')">
-          <!-- Edit mode: draggable card slots -->
-          <EditableCardGrid
-            v-if="editMode"
-            v-model="settings.statsInsights"
-            class="status-grid status-grid--edit"
-            :is-shown="(item) => insightDefMap.get(item.id)?.vehicleApplicable !== false"
-            @toggle-visible="(item) => (item.visible = !item.visible)"
+        <div
+          v-if="logError ?? store.dailyStatsError"
+          class="empty-state text-danger stats-error"
+          role="alert"
+        >
+          {{ errorMessage((logError ?? store.dailyStatsError)!) }}
+        </div>
+
+        <div class="stats-toolbar">
+          <label class="stats-toolbar__compare">
+            <input v-model="comparing" type="checkbox" />
+            {{ t('statistics.compare.toggle') }}
+          </label>
+          <button
+            v-if="zoom"
+            type="button"
+            class="btn btn-sm btn-primary stats-toolbar__all"
+            @click="zoomTo(null)"
           >
-            <template #default="{ item }">
-              <StatusCard
-                v-if="
-                  insightDefMap.get(item.id)?.applicable &&
-                  insightDefMap.get(item.id)?.value !== null
-                "
-                :icon="insightDefMap.get(item.id)!.icon"
-                :label="insightDefMap.get(item.id)!.title"
-                :value="insightDefMap.get(item.id)!.value"
-                :unit="insightDefMap.get(item.id)!.unit"
-              />
-              <div v-else class="card-slot__placeholder">
-                <font-awesome-icon :icon="insightDefMap.get(item.id)?.icon ?? 'circle-info'" />
-                <span>{{ insightDefMap.get(item.id)?.title }}</span>
-              </div>
-            </template>
-          </EditableCardGrid>
+            <font-awesome-icon icon="xmark" />
+            {{ t('statistics.explorer.showAll') }}
+          </button>
+        </div>
 
-          <!-- A phone: the distance as the headline, the rest as a short list -->
-          <StatsPhoneSummary
-            v-else-if="isPhone"
-            :hero="phoneSummary.hero"
-            :note="phoneSummary.note"
-            :tiles="phoneSummary.tiles"
-            :rows="phoneSummary.rows"
-            @select="(id) => onInsightClick(id as StatsInsightId)"
-          />
+        <StatsFigureTiles
+          v-model="metricId"
+          :metrics="metrics"
+          :figures="figures"
+          :before="beforeFigures"
+          :comparing="comparing"
+        />
 
-          <!-- Normal mode: visible + applicable insights -->
-          <div v-else class="status-grid">
-            <template v-for="{ item, def } in insightRows" :key="item.id">
-              <CardInfoWrap
-                v-if="item.visible && def.applicable"
-                :title="def.title"
-                :description="def.description"
+        <div ref="explorerPart" class="stats-part" tabindex="-1">
+          <StatsExplorer
+            v-model:pointer="pointer"
+            :metric="metric"
+            :grouping="grouping"
+            :points="pointNames"
+            :figures="pointFigures"
+            :before="pointsBefore"
+            :days-before="shift"
+            :selected="selected"
+            @select="pick"
+            @zoom="zoomToPoints"
+            @escape="zoomTo(null)"
+          >
+            <StatsDayPanel
+              :title="pointNames[selected]?.name ?? ''"
+              :several-days="selectedIsLong"
+              :zoom-label="t(`statistics.day.zoom.${grouping === 'month' ? 'month' : 'week'}`)"
+              :figures="pointFigures[selected]!"
+              :trips="startedIn(trips, selectedPoint.range)"
+              :charges="startedIn(charges, selectedPoint.range)"
+              :consumption="consumption"
+              :currency="uiSettings.tariff?.currency ?? 'GBP'"
+              :route-name="routeName"
+              :has-earlier="selected > 0"
+              :has-later="selected < points.length - 1"
+              @move="(by) => pick(selected + by)"
+              @zoom="zoomTo(selectedPoint.range)"
+            />
+          </StatsExplorer>
+        </div>
+
+        <StatsFindings
+          v-if="isShown('findings') && findings.length > 0"
+          class="stats-part"
+          :findings="findings"
+          :consumption="consumption"
+          :range-at="rangeAt"
+          :short-km="shortKm"
+          @open="openFinding"
+        />
+
+        <section
+          v-if="drivingCharts.length > 0"
+          class="stats-part"
+          :aria-label="t('statistics.sections.driving')"
+        >
+          <h2 class="stats-heading">{{ t('statistics.sections.driving') }}</h2>
+          <div class="stats-driving" :class="`stats-driving--${drivingCharts.join('-')}`">
+            <template v-for="id in drivingCharts" :key="id">
+              <div
+                v-if="id === 'consumptionTempChart'"
+                :ref="(el) => (consumptionPart = el as HTMLElement | null)"
+                tabindex="-1"
               >
-                <StatusCard
-                  :icon="def.icon"
-                  :label="def.title"
-                  :value="def.value"
-                  :unit="def.unit"
-                  :clickable="def.clickable === true"
-                  @click="onInsightClick(item.id)"
-                />
+                <CardInfoWrap
+                  :title="chartTitle(id)"
+                  :description="t('statistics.chartDesc.consumptionTempChart')"
+                >
+                  <StatsConsumptionChart
+                    v-model:factor="factor"
+                    :trips="rangeTrips"
+                    :consumption="consumption"
+                    :range-at="rangeAt"
+                    :route-name="routeName"
+                    :only="onlyInCell"
+                    :only-name="cellName"
+                    @clear="cell = null"
+                  />
+                </CardInfoWrap>
+              </div>
+              <CardInfoWrap
+                v-else
+                :title="chartTitle(id)"
+                :description="t('statistics.chartDesc.drivePattern')"
+              >
+                <StatsDrivePattern v-model="cell" :trips="rangeTrips" :consumption="consumption" />
               </CardInfoWrap>
             </template>
           </div>
         </section>
 
-        <!-- ── Charts ───────────────────────────────────── -->
-        <template v-if="editMode || hasReadings">
-          <div v-if="store.dailyStatsError" class="empty-state text-danger mt-2">
-            {{ errorMessage(store.dailyStatsError) }}
-          </div>
-
-          <!-- Edit mode: draggable chart slots -->
-          <EditableCardGrid
-            v-if="editMode"
-            v-model="settings.statsCharts"
-            class="stats-chart-grid"
-            slot-class="card-slot--chart"
-            :is-shown="(item) => chartDefMap.get(item.id)?.vehicleApplicable !== false"
-            @toggle-visible="(item) => (item.visible = !item.visible)"
-          >
-            <template #default="{ item }">
-              <StatsChartCard
-                v-if="chartDefMap.get(item.id)?.applicable && hasReadings"
-                :title="chartDefMap.get(item.id)!.title"
-                :icon="chartDefMap.get(item.id)!.icon"
-                :type="chartDefMap.get(item.id)!.type"
-                :data="chartDefMap.get(item.id)!.data"
-                :options="chartDefMap.get(item.id)!.options"
-                :show-info="uiSettings.showCardInfoIcons"
-                @info="activeChartInfo = item.id"
-              />
-              <div v-else class="card-slot__placeholder card-slot__placeholder--chart">
-                <font-awesome-icon :icon="chartDefMap.get(item.id)?.icon ?? 'chart-line'" />
-                <span>{{ chartDefMap.get(item.id)?.title }}</span>
-              </div>
-            </template>
-          </EditableCardGrid>
-
-          <!-- Normal mode: visible + applicable charts, in their sections -->
-          <template v-else>
-            <details v-for="section in chartSections" :key="section.key" class="stats-section" open>
-              <summary class="stats-section__title">
-                {{ t(`statistics.sections.${section.key}`) }}
-              </summary>
-              <div class="stats-chart-grid">
-                <StatsChartCard
-                  v-for="{ item, def } in section.rows"
-                  :key="item.id"
-                  :title="def.title"
-                  :icon="def.icon"
-                  :type="def.type"
-                  :data="def.data"
-                  :options="def.options"
-                  :show-info="uiSettings.showCardInfoIcons"
-                  @info="activeChartInfo = item.id"
-                />
-              </div>
-            </details>
-          </template>
-        </template>
+        <div ref="healthPart" class="stats-part" tabindex="-1">
+          <StatsHealthCharts
+            v-model:pointer="pointer"
+            v-model:hidden-tyres="hiddenTyres"
+            :charts="healthCharts"
+            :points="pointNames"
+            :days="pointDays"
+            :grouping="grouping"
+            :selected="selected"
+            @select="pick"
+          />
+        </div>
 
         <StatsMonthTable
-          v-if="!editMode && showMonths"
+          v-if="months.length > 1 && hasPeriodData"
+          class="stats-part"
           :months="months"
-          :energy-unit="monthEnergyUnit"
+          :total="figures"
+          :metrics="metrics"
+          @open="(point) => zoomTo(point.range)"
         />
 
-        <!-- Reset + done editing -->
-        <template v-if="editMode">
-          <button class="btn btn-outline-secondary mt-3" @click="resetStatsLayout">
-            <font-awesome-icon icon="rotate-left" />
-            {{ t('dashboard.resetLayout') }}
-          </button>
-        </template>
-
-        <!-- Chart info modal -->
-        <DetailModal
-          :open="activeChartInfo !== null"
-          :title="activeChartInfo ? chartDefMap.get(activeChartInfo)!.title : ''"
-          @close="activeChartInfo = null"
+        <section
+          v-if="shownInsights.length > 0"
+          class="stats-part"
+          :aria-label="t('statistics.insightsSectionLabel')"
         >
-          <p class="card-info-desc">
-            {{ activeChartInfo ? chartDefMap.get(activeChartInfo)!.description : '' }}
-          </p>
-        </DetailModal>
+          <div class="status-grid">
+            <CardInfoWrap
+              v-for="insight in shownInsights"
+              :key="insight.id"
+              :title="t(`statistics.insights.${insight.id}`)"
+              :description="t(`statistics.cardDesc.${insight.id}`)"
+            >
+              <StatusCard
+                :icon="INSIGHT_ICONS[insight.id]"
+                :label="t(`statistics.insights.${insight.id}`)"
+                :value="insight.value"
+                :unit="insight.unit"
+                :clickable="insight.id === 'parkingLocations'"
+                @click="onInsightClick(insight.id)"
+              />
+            </CardInfoWrap>
+          </div>
+        </section>
 
         <!-- Parking locations map modal -->
         <DetailModal
@@ -694,46 +877,86 @@ const skeletonChartCount = computed(
   }
 }
 
-.stats-insights {
-  margin-bottom: 1.5rem;
+/* The parts are lined up by their gaps alone, whichever of them the layout shows. */
+.stats-part {
+  margin: 0 0 1.5rem;
 }
 
-.stats-section {
-  margin-bottom: 1.5rem;
+.stats-part:focus {
+  outline: none;
 }
 
-.stats-section__title {
+.stats-heading {
   margin-bottom: 0.75rem;
   font-size: 1rem;
   font-weight: 700;
+}
+
+.stats-heading--next {
+  margin-top: 1.5rem;
+}
+
+.stats-layout-hint {
+  margin: -0.5rem 0 0.75rem;
+}
+
+.stats-skeleton-figures {
+  margin-top: 1rem;
+}
+
+.stats-error {
+  margin-bottom: 1rem;
+}
+
+.stats-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  min-height: 2.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.stats-toolbar__compare {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  font-size: 0.85rem;
   cursor: pointer;
 }
 
-.stats-chart-grid {
+.stats-toolbar__compare input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--color-primary);
+}
+
+.stats-edit-grid {
   display: grid;
-  width: 100%;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
   gap: 1rem;
 }
 
-.stats-chart-grid .chart-container {
+.stats-driving {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.stats-driving > * {
   min-width: 0;
-  width: 100%;
 }
 
-.stats-chart-grid :deep(canvas) {
-  max-width: 100% !important;
-}
-
-@media (width >= 992px) {
-  .stats-chart-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+/* The scattered trips need the width more than the week's grid does, on whichever side they are. */
+@media (width >= 1100px) {
+  .stats-driving--consumptionTempChart-drivePattern {
+    grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
   }
-}
 
-@media (width >= 1500px) {
-  .stats-chart-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .stats-driving--drivePattern-consumptionTempChart {
+    grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
   }
 }
 </style>

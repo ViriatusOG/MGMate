@@ -14,8 +14,6 @@ import {
   defaultStatsCharts,
   loadStatsItems,
   migrateCards,
-  ALL_STATS_INSIGHT_IDS,
-  ALL_STATS_CHART_IDS,
   loadStoredSettings,
   hasStoredCopy,
   persistSettings,
@@ -60,8 +58,8 @@ function storedCards(parsed: Record<string, unknown>): CardConfig[] {
 function parseDashboardFields(parsed: Record<string, unknown>): DashboardSettings {
   return {
     cards: storedCards(parsed),
-    statsInsights: loadStatsItems(parsed.statsInsights, ALL_STATS_INSIGHT_IDS),
-    statsCharts: loadStatsItems(parsed.statsCharts, ALL_STATS_CHART_IDS),
+    statsInsights: loadStatsItems(parsed.statsInsights, defaultStatsInsights()),
+    statsCharts: loadStatsItems(parsed.statsCharts, defaultStatsCharts()),
     showTyreDiagram: parsed.showTyreDiagram !== false,
     showLocationMap: parsed.showLocationMap !== false,
     showStatusCards: parsed.showStatusCards === true,

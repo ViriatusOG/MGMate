@@ -3,36 +3,24 @@ import type { DailyStat } from '@/services/vehicleApi'
 import { tripSummary } from '@/services/__tests__/tripFixtures'
 import {
   averageMovingSpeedKmh,
-  averageTripKm,
   batteryVoltageChange,
   bucketAverages,
   bucketDays,
+  bucketMaxes,
+  bucketMins,
   bucketTickFormat,
   bucketTotals,
   hasDailyReadings,
-  hasSpeedReadings,
-  monthlyTotals,
   parkingSpots,
   peakDriveHour,
   roundedRange,
-  totalDistanceKm,
 } from '@/utils/statistics'
 
 describe('trip statistics', () => {
   it('has nothing to say without trips', () => {
-    expect(totalDistanceKm([])).toBeNull()
-    expect(averageTripKm([])).toBeNull()
     expect(peakDriveHour([])).toBeNull()
     expect(averageMovingSpeedKmh([])).toBeNull()
     expect(parkingSpots([])).toEqual([])
-    expect(hasSpeedReadings([])).toBe(false)
-  })
-
-  it('adds up and averages the distance', () => {
-    const trips = [tripSummary({ distanceKm: 12.5 }), tripSummary({ distanceKm: 7.5 })]
-
-    expect(totalDistanceKm(trips)).toBe(20)
-    expect(averageTripKm(trips)).toBe(10)
   })
 
   it('finds the hour most trips start in, the one seen first winning a tie', () => {
@@ -102,13 +90,6 @@ describe('trip statistics', () => {
 
     expect(averageMovingSpeedKmh(trips)).toBe(50)
   })
-
-  it('knows whether any trip reported a speed', () => {
-    expect(hasSpeedReadings([tripSummary({ maxSpeedKmh: null })])).toBe(false)
-    expect(
-      hasSpeedReadings([tripSummary({ maxSpeedKmh: null }), tripSummary({ maxSpeedKmh: 0 })]),
-    ).toBe(true)
-  })
 })
 
 export function day(date: string, overrides: Partial<DailyStat> = {}): DailyStat {
@@ -173,6 +154,31 @@ describe('days, weeks and months', () => {
     expect(bucketTotals(buckets, (d) => d.counterTotal)).toEqual([5.5, null])
   })
 
+  // An older server leaves out what it does not know of, which must not turn a chart to NaN.
+  it('reads a figure the server does not send as no reading', () => {
+    const { batteryVoltage: _, ...older } = day('2026-09-21')
+    const buckets = bucketDays(
+      [older as DailyStat, day('2026-09-22', { batteryVoltage: 12.5 })],
+      'day',
+    )
+
+    expect(bucketAverages(buckets, (d) => d.batteryVoltage)).toEqual([null, 12.5])
+    expect(bucketMins(buckets, (d) => d.batteryVoltageMin)).toEqual([null, null])
+  })
+
+  it("keeps a point's lowest and highest daily value", () => {
+    const buckets = bucketDays(
+      [
+        day('2026-09-21', { exteriorTemperature: 4 }),
+        day('2026-09-22', { exteriorTemperature: 11 }),
+      ],
+      'week',
+    )
+
+    expect(bucketMins(buckets, (d) => d.exteriorTemperature)).toEqual([4])
+    expect(bucketMaxes(buckets, (d) => d.exteriorTemperature)).toEqual([11])
+  })
+
   it('names months on the axis by name, and adds the year across a new year', () => {
     const sameYear = bucketDays([day('2026-01-05'), day('2026-03-05')], 'month')
     const twoYears = bucketDays([day('2025-12-05'), day('2026-01-05')], 'month')
@@ -201,28 +207,5 @@ describe('days, weeks and months', () => {
   it('widens a chart range to round numbers in the unit shown', () => {
     expect(roundedRange(1.5, 3.5)).toEqual({ min: 1.5, max: 3.5 })
     expect(roundedRange(21.76, 50.76)).toEqual({ min: 20, max: 55 })
-  })
-})
-
-describe('monthlyTotals', () => {
-  it('lists every month of the period with its trips and energy', () => {
-    const trips = [
-      tripSummary({ startedAt: new Date(2026, 7, 30, 9).toISOString(), distanceKm: 12 }),
-      tripSummary({ startedAt: new Date(2026, 8, 2, 9).toISOString(), distanceKm: 30 }),
-      tripSummary({ startedAt: new Date(2026, 8, 3, 9).toISOString(), distanceKm: 8 }),
-    ]
-    const days = [
-      day('2026-08-30', { counterTotal: 1.5 }),
-      day('2026-09-02', { counterTotal: 4 }),
-      day('2026-09-03', { counterTotal: 1 }),
-    ]
-
-    const months = monthlyTotals(trips, days, new Date(2026, 6, 20), new Date(2026, 8, 3))
-
-    expect(months.map((m) => [m.key, m.trips, m.distanceKm, m.counterTotal])).toEqual([
-      ['2026-07', 0, 0, null],
-      ['2026-08', 1, 12, 1.5],
-      ['2026-09', 2, 38, 5],
-    ])
   })
 })

@@ -102,7 +102,7 @@ MGMate is based on [GarageStack](https://github.com/joszz/GarageStack) by Jos Ni
 - **Reports** per month and per year
 - **Battery health** from your charges, against the pack when new
 - **Activity**, a 24-hour strip and timeline of driving, charging and parking
-- **Statistics** for the 12V battery, distance, range and temperatures, and consumption against outside temperature
+- **Statistics you can explore**: distance, consumption, full-charge range, energy and charging cost against the period before, each day's trips a click away, what the cold, your speed and short trips do to your consumption, and tyres, 12V battery and temperature read side by side
 - **Trip detail** with energy, driving and stopped time, median speed, the battery range used, a GPX download, and the car shown on the route map at the moment you point at on the trip's chart
 - **Battery-friendly polling** that only wakes the car when you ask it to
 - **A redesigned overview** with a live charging card, a car status drawing traced from an MG4 seen from above, and small charge level and charging power charts
@@ -216,18 +216,31 @@ The overview above is what you see by default. The classic status cards below ar
 
 ### Statistics insights
 
-The Statistics view shows insight cards and charts for a period of its own: the last 24 hours, the last 7, 30 or 90 days, this or last month, this or last year, or custom dates. Charts show a point per day up to about three months, per week up to a year, and per month beyond that. A period longer than a month also gets a table of trips, distance and energy per month. Cards are draggable and individually toggleable. **On a phone** the cards give way to a summary: the distance for the period as one big number with the number of trips, the average trip, average speed and peak drive time under it, and the other figures you have switched on (the 12V trend, parking locations and so on) as a short list. Edit layout still decides which of them show.
+The Statistics page covers a period of its own: the last 24 hours, the last 7, 30 or 90 days, this or last month, this or last year, or custom dates. Charts show a point per day up to about three months, per week up to a year, and per month beyond that.
 
-| Insight | Description |
-| ------- | ----------- |
-| Distance in period | Total distance across all trips in the selected window |
+- **The figures at the top** (distance, consumption, full-charge range, energy used and charging cost; on a plain hybrid distance, consumption and fuel) are each set against the equally long period before. That needs the car to have been recorded back then; otherwise the page says there is no earlier period to compare. Pick a figure to chart it.
+- **The main chart** answers wherever you point at it. Click a bar or a point to list that day's, week's or month's trips and charges beside it. Drag over part of the chart, or click a month in the table, to zoom the whole page in to those days; **Show all** or Escape goes back. The arrow keys, Enter and Escape do the same from the keyboard. On a phone, tap.
+- **Full-charge range** shows how far a full battery goes at your own consumption next to what the car's estimate comes to. On a plug-in hybrid it is the car's estimate alone.
+- **Worth knowing** puts up to four things the period shows into a sentence each: a tyre losing pressure faster than the others, what the cold takes off your range, what short trips cost, and what charging away from home cost or else your busiest day. Each is left out when there is too little behind it, and each has a link to its chart.
+- **What changes your consumption** plots every trip against the outside temperature, its average speed or its length, with the typical value along it. **When you drive** counts your trips per weekday and two hours; pick a square to see only those trips in the other chart.
+- **Tyres, 12V and temperature** follow one pointer: point at a day in any chart to read it in all of them. Click a tyre to hide or show it.
+- **Per month**, for a period longer than a month: trips and the same figures for each month.
+
+The charging cost uses the prices you set on the Charges page and any amount you entered on a charge, as the Reports page does.
+
+**Edit layout** moves and hides the charts and the small figures at the foot of the page. The battery level chart, remote preconditioning, peak drive time and the 12V trend are off until you switch them on there.
+
+| Figure | Description |
+| ------ | ----------- |
 | Avg trip length | Average distance per trip |
-| Remote preconditioning | Percentage of snapshots with remote climate active |
-| Peak drive time | Hour of day with the most trip starts |
-| 12V trend | Change in average 12V battery voltage over the period |
+| Avg speed | Average moving speed across all GPS points in the period, excluding stopped moments |
+| Trips | How many trips the period has, without the hidden ones |
+| Cost per distance | What charging cost per mile or km driven. Left out while a charge has no price, and on a plain hybrid |
+| Remote preconditioning | Percentage of snapshots with remote climate active (off by default) |
+| Peak drive time | Hour of day with the most trip starts (off by default) |
+| 12V trend | Change in average 12V battery voltage over the period (off by default) |
 | Parking locations | How many places the car stood in the period: where it set off from, and where every trip ended (spots within about 100 m count once). Click it for a map of them. With no trips, it is the car's current spot for a period that runs to today; with nothing to show, the dialog says "No parking locations in this period" instead of opening an empty map |
 | Electric share today | Estimated share of today's driving on electric power (PHEV only) |
-| Avg speed | Average moving speed across all GPS points in the period, excluding stopped moments |
 
 ---
 

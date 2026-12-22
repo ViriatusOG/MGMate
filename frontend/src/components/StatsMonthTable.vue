@@ -1,61 +1,47 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { EnergyUnit } from '@/utils/energy'
-import { litres } from '@/utils/energy'
-import type { MonthTotal } from '@/utils/statistics'
-import { formatDate, formatNumber } from '@/utils/format'
-import { useUnits } from '@/composables/useUnits'
+import type { StatsMetric } from '@/composables/useStatsMetrics'
+import { formatDate } from '@/utils/format'
+import type { StatsFigures, StatsPoint } from '@/utils/statsExplorer'
 
+// The period month by month; a month's name zooms the page in to it. The period's own totals close
+// the table, worked out over the whole of it rather than from the months' averages.
 const props = defineProps<{
-  months: MonthTotal[]
-  /** What the energy counter holds on this car, or null when that is not known yet. */
-  energyUnit: EnergyUnit | null
+  months: readonly { point: StatsPoint; figures: StatsFigures }[]
+  total: StatsFigures
+  metrics: readonly StatsMetric[]
 }>()
 
+defineEmits<{ open: [point: StatsPoint] }>()
+
 const { t } = useI18n()
-const units = useUnits()
 
-const distanceHeader = computed(() =>
-  t('statistics.months.distance', { unit: units.value.symbol('distance') }),
+// The range would say the same as the consumption beside it.
+const columns = computed(() =>
+  props.metrics
+    .filter((metric) => metric.id !== 'range')
+    .map((metric) => {
+      const unit = metric.parts(0).unit
+      return { metric, header: unit ? `${metric.label} (${unit})` : metric.label }
+    }),
 )
-const energyHeader = computed(() =>
-  props.energyUnit === 'litres'
-    ? t('statistics.months.fuel', { unit: units.value.symbol('volume') })
-    : t('statistics.months.energy'),
-)
 
-// The counter in what this page shows it in: kWh as it is, a hybrid's hundredths of a litre as
-// litres (or gallons).
-function energyText(counter: number | null): string {
-  if (counter === null) return '-'
-  const fuel = props.energyUnit === 'litres' ? litres(counter) : null
-  return formatNumber(fuel !== null ? units.value.convert('volume', fuel) : counter, 1, true)
-}
-
-// The header carries the unit, so a cell is the number alone.
-function distanceText(km: number): string {
-  return units.value.measure('distance', km, { decimals: 0, grouped: true })?.value ?? '-'
+function cells(figures: StatsFigures) {
+  return columns.value.map(({ metric }) => {
+    const value = metric.value(figures)
+    return value === null || !Number.isFinite(value) ? '-' : metric.parts(value).value
+  })
 }
 
 const rows = computed(() =>
-  props.months.map((m) => ({
-    key: m.key,
-    month: formatDate(m.start, { month: 'short', year: 'numeric' }),
-    trips: m.trips,
-    distance: distanceText(m.distanceKm),
-    energy: energyText(m.counterTotal),
+  props.months.map(({ point, figures }) => ({
+    point,
+    name: formatDate(point.range.first, { month: 'short', year: 'numeric' }),
+    trips: figures.trips,
+    cells: cells(figures),
   })),
 )
-
-const total = computed(() => {
-  const counters = props.months.map((m) => m.counterTotal).filter((c): c is number => c !== null)
-  return {
-    trips: props.months.reduce((sum, m) => sum + m.trips, 0),
-    distance: distanceText(props.months.reduce((sum, m) => sum + m.distanceKm, 0)),
-    energy: energyText(counters.length ? counters.reduce((sum, c) => sum + c, 0) : null),
-  }
-})
 </script>
 
 <template>
@@ -66,24 +52,34 @@ const total = computed(() => {
         <tr>
           <th scope="col">{{ t('statistics.months.month') }}</th>
           <th scope="col" class="stats-months__number">{{ t('statistics.months.trips') }}</th>
-          <th scope="col" class="stats-months__number">{{ distanceHeader }}</th>
-          <th v-if="energyUnit" scope="col" class="stats-months__number">{{ energyHeader }}</th>
+          <th
+            v-for="column in columns"
+            :key="column.metric.id"
+            scope="col"
+            class="stats-months__number"
+          >
+            {{ column.header }}
+          </th>
         </tr>
       </thead>
       <tbody>
-        <tr v-for="row in rows" :key="row.key">
-          <th scope="row">{{ row.month }}</th>
+        <tr v-for="row in rows" :key="row.point.key">
+          <th scope="row">
+            <button type="button" class="stats-link" @click="$emit('open', row.point)">
+              {{ row.name }}
+            </button>
+          </th>
           <td class="stats-months__number">{{ row.trips }}</td>
-          <td class="stats-months__number">{{ row.distance }}</td>
-          <td v-if="energyUnit" class="stats-months__number">{{ row.energy }}</td>
+          <td v-for="(cell, i) in row.cells" :key="i" class="stats-months__number">{{ cell }}</td>
         </tr>
       </tbody>
       <tfoot>
         <tr>
           <th scope="row">{{ t('statistics.months.total') }}</th>
           <td class="stats-months__number">{{ total.trips }}</td>
-          <td class="stats-months__number">{{ total.distance }}</td>
-          <td v-if="energyUnit" class="stats-months__number">{{ total.energy }}</td>
+          <td v-for="(cell, i) in cells(total)" :key="i" class="stats-months__number">
+            {{ cell }}
+          </td>
         </tr>
       </tfoot>
     </table>

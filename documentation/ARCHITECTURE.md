@@ -313,6 +313,8 @@ REST calls go through `frontend/src/services/` - `apiCore.ts` centralizes the `f
 
 The vehicle store owns `activeVehicle`/`activeVin` (the one car this instance follows) and `effectiveVehicleType` (the user's manual override, else the drivetrain the API detected from the gateway's `hw_version` series code and the car's `BType` configuration code, in `VehicleTypeHelper`); views read those rather than indexing into the vehicle list or repeating the override logic. The TypeScript interfaces in `services/` mirror the API's DTOs by hand; the daily statistics endpoint (`/stats/daily`) returns one `DailyStat` per day in the browser's time zone, not snapshots: averages of the levels and the day's energy counter total, worked out on the server from every reading.
 
+The statistics page works its figures out in the browser. `useStatsData` loads the period's trip log, charges and daily statistics, a year of log at a time since those endpoints answer for no more, and then the equally long period before it in the background. `utils/statsExplorer.ts` adds up any range of days from them, so the period, a part zoomed in to, the period before and a single bar all follow the same rules, and zooming needs no request. `utils/statsFindings.ts` holds the thresholds behind the "Worth knowing" sentences. The charts are SVG (`StatsTimeChart`, `StatsConsumptionChart`, shapes in `utils/chartShapes.ts`) and share one pointer, held by `StatisticsView`; Chart.js draws the ones elsewhere.
+
 The API speaks metric only (km, km/h, bar, °C, litres, L/100 km), and so does the database. The
 chosen units live in the UI settings store and are applied at the last moment by
 `UnitFormatter` in `utils/units.ts`, reached through the `useUnits` composable: a value on screen

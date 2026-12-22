@@ -8,8 +8,8 @@ import StatusBadge from './StatusBadge.vue'
 import { vehicleApi, type DailyStat } from '@/services/vehicleApi'
 import { useVehicleStore } from '@/stores/vehicle'
 import {
+  useDailyEnergyChart,
   useLevelChart,
-  useStatisticsCharts,
   type LevelKind,
 } from '@/composables/useStatisticsCharts'
 import { useLevelDetails } from '@/composables/useLevelDetails'
@@ -60,13 +60,12 @@ const levelChart = useLevelChart(buckets, grouping, level)
 
 // The daily counter holds fuel on a plain hybrid and the traction battery's energy on a car that
 // plugs in (utils/energy), so it belongs with whichever of the two levels it counts.
-const charts = useStatisticsCharts(buckets, grouping, vehicleType)
+const energyChart = useDailyEnergyChart(buckets, grouping, vehicleType)
 const usageChart = computed(() => {
-  const chart = charts.value.find((c) => c.id === 'dailyKwhChart')!
   const countsFuel = energyUnit(vehicleType.value) === 'litres'
   const countsThisLevel = countsFuel === (level.value === 'fuel')
   const hasUsage = days.value?.some((d) => d.counterTotal !== null) ?? false
-  return chart.vehicleApplicable && countsThisLevel && hasUsage ? chart : null
+  return countsThisLevel && hasUsage ? energyChart.value : null
 })
 </script>
 

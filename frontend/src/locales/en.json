@@ -70,7 +70,7 @@
     }
   },
   "statistics": {
-    "insightsSectionLabel": "Statistics insights",
+    "insightsSectionLabel": "More figures",
     "parking": {
       "none": "No parking locations in this period",
       "noneHint": "There are no trips in this period, and the car's position isn't known. Try a longer period.",
@@ -78,50 +78,37 @@
       "hint": "Where the car set off from at the start of the period, and every place a trip ended."
     },
     "insights": {
-      "distanceInRange": "Distance in period",
-      "monthlyMileage": "Monthly mileage",
       "avgTripLength": "Avg trip length",
-      "climateUsage": "Remote preconditioning",
-      "commutePattern": "Peak drive time",
-      "batteryVoltageTrend": "12V trend",
+      "avgSpeed": "Avg speed",
+      "tripCount": "Trips",
+      "costPerDistance": "Cost per distance",
       "parkingLocations": "Parking locations",
       "electricShare": "Electric share today",
-      "avgSpeed": "Avg speed"
+      "climateUsage": "Remote preconditioning",
+      "commutePattern": "Peak drive time",
+      "batteryVoltageTrend": "12V trend"
     },
     "cardDesc": {
-      "distanceInRange": "Total distance across all trips in the selected time window.",
       "avgTripLength": "Average distance per trip in the selected period.",
-      "climateUsage": "Percentage of recorded snapshots during which remote climate preconditioning was active. Does not reflect in-car A/C usage while driving.",
-      "commutePattern": "The hour of day with the most trip starts in the selected period - your most common time to drive.",
-      "batteryVoltageTrend": "Change in average 12V battery voltage from the start to the end of the selected period. Shows current voltage when less than two days of data are available.",
+      "avgSpeed": "Average moving speed across all recorded GPS points in the selected period, excluding stopped moments.",
+      "tripCount": "How many trips were driven in the selected period, leaving out the ones you have hidden.",
+      "costPerDistance": "What charging cost over the distance driven in the selected period. Shown once every charge of the period has a price.",
       "parkingLocations": "How many different places the car stood in the selected period: where it set off from at the start, and where every trip ended. Places about 100 m apart or closer count once. Click to see them on a map.",
       "electricShare": "Estimated share of today's driving on electric power, derived from the distance since the last charge versus the total distance today. Only meaningful for PHEV, where the battery can be charged from the grid.",
-      "avgSpeed": "Average moving speed across all recorded GPS points in the selected period, excluding stopped moments."
+      "climateUsage": "Percentage of recorded snapshots during which remote climate preconditioning was active. Does not reflect in-car A/C usage while driving.",
+      "commutePattern": "The hour of day with the most trip starts in the selected period - your most common time to drive.",
+      "batteryVoltageTrend": "Change in average 12V battery voltage from the start to the end of the selected period. Shows current voltage when less than two days of data are available."
     },
     "chartDesc": {
       "evChart": "Daily average EV battery state-of-charge over the selected period.",
       "tyreChart": "Daily average tyre pressure per wheel over the selected period. Typical passenger-car range is {low} – {high} {unit}.",
       "hybridSocChart": "Daily average EV battery and fuel level over the selected period. Lets you compare how both energy sources change together.",
-      "dailyKwhChart": "Estimated kWh consumed from the EV battery per day, week or month, depending on the period. A finished day counts the peak of its counter; today counts only the increase since midnight, or since the last counter reset.",
-      "dailyFuelChart": "Fuel burned per day, week or month, depending on the period, from the trip computer's own counter. A finished day counts the peak of its counter; today counts only the increase since midnight, or since the last counter reset.",
-      "voltage12vChart": "The 12V battery's average voltage per day, with the lowest and highest reading. Parked, a healthy battery rests around 12.4 – 12.8 V; while driving or charging the car tops it up to about 13.5 – 14.5 V. A low line that keeps drifting down, or rests below 12.2 V, points at a 12V battery on its way out.",
-      "distanceChart": "How far the odometer moved per day, week or month, from the car's own readings.",
-      "rangeChart": "The electric range the car estimated, averaged per day. It follows the state of charge, and drops in cold weather.",
-      "temperatureChart": "The outside temperature the car measured, averaged per day with its lowest and highest reading, and the temperature inside the car.",
-      "consumptionTempChart": "Each dot is one trip: its consumption against the outside temperature it was driven in, with the trend line through them. It shows how much the cold costs your car, from your own driving. Trips under 2 km are left out, since warming the cabin is most of what they use."
+      "voltage12vChart": "The 12V battery's average voltage, in a band from the lowest reading (dashed) to the highest. Parked, a healthy battery rests around 12.4 – 12.8 V; while driving or charging the car tops it up to about 13.5 – 14.5 V. A low line that keeps drifting down, or rests below 12.2 V, points at a 12V battery on its way out.",
+      "temperatureChart": "The outside temperature the car measured: its average, in a band from the lowest reading to the highest, and the average inside the car above the chart.",
+      "consumptionTempChart": "Each dot is one trip: its consumption against the outside temperature, its average speed or its length, with a line through what is typical. It shows what the cold, the motorway and short hops cost your car, from your own driving. Trips under 2 km are left out, since warming the cabin is most of what they use.",
+      "drivePattern": "How many trips set off in each two-hour block of the week. Pick a square to see just those trips among the dots of the consumption chart."
     },
     "hybridSocChart": "EV & Fuel Levels",
-    "weekOf": "Week of {date}",
-    "energyChart": {
-      "day": "Electric Usage per Day (kWh)",
-      "week": "Electric Usage per Week (kWh)",
-      "month": "Electric Usage per Month (kWh)"
-    },
-    "fuelChart": {
-      "day": "Fuel Use per Day ({unit})",
-      "week": "Fuel Use per Week ({unit})",
-      "month": "Fuel Use per Month ({unit})"
-    },
     "period": {
       "label": "Period",
       "desc": "The days the statistics cover. Longer periods are charted per week, and per month beyond a year.",
@@ -151,29 +138,11 @@
       "title": "Per month",
       "month": "Month",
       "trips": "Trips",
-      "distance": "Distance ({unit})",
-      "energy": "Electric usage (kWh)",
-      "fuel": "Fuel ({unit})",
       "total": "Total"
     },
     "voltage12vChart": "12V Battery (V)",
     "temperatureChart": "Temperature ({unit})",
-    "rangeChart": "Electric Range ({unit})",
-    "distanceChart": {
-      "day": "Distance per Day ({unit})",
-      "week": "Distance per Week ({unit})",
-      "month": "Distance per Month ({unit})"
-    },
     "series": {
-      "low": "Lowest",
-      "average": "Average",
-      "high": "Highest",
-      "outside": "Outside",
-      "outsideLow": "Low",
-      "outsideHigh": "High",
-      "inside": "Inside",
-      "trips": "Trips",
-      "trend": "Trend",
       "lowPressure": "Warning",
       "recommendedPressureDefault": {
         "both": "Recommended",
@@ -190,16 +159,153 @@
         "winter": "winter"
       }
     },
-    "consumptionTempChart": "Consumption vs Outside Temperature",
-    "phone": {
-      "avgTripLength": "Avg trip",
-      "avgSpeed": "Avg speed",
-      "commutePattern": "Peak drive"
-    },
     "sections": {
       "driving": "Driving",
-      "energy": "Energy and battery",
-      "health": "12V, tyres and temperature"
+      "health": "Tyres, 12V and temperature"
+    },
+    "fromTo": "{from} to {to}",
+    "metrics": {
+      "label": "Figures, pick one to chart it",
+      "distance": "Distance",
+      "consumption": "Consumption",
+      "range": "Full-charge range",
+      "energy": "Energy used",
+      "fuel": "Fuel used",
+      "cost": "Charging cost"
+    },
+    "per": {
+      "day": "{figure} per day",
+      "week": "{figure} per week",
+      "month": "{figure} per month"
+    },
+    "compare": {
+      "toggle": "Compare with the period before",
+      "none": "No earlier period to compare",
+      "same": "Same as before",
+      "change": "{change} vs {before}",
+      "now": "This period",
+      "before": "The day before | The {n} days before",
+      "noTrips": "No trips"
+    },
+    "explorer": {
+      "label": "{figure}. Arrow keys move, Enter picks.",
+      "hint": "Point to read a value, click to see the day, drag to zoom in.",
+      "hintTouch": "Tap a bar or a point to see that day.",
+      "showAll": "Zoomed in. Show all"
+    },
+    "range": {
+      "yours": "At your driving",
+      "car": "What the car says"
+    },
+    "cost": {
+      "home": "Home",
+      "away": "Elsewhere"
+    },
+    "day": {
+      "earlier": "Earlier",
+      "later": "Later",
+      "notDriven": "Not driven",
+      "nothing": "No trips or charges.",
+      "chargedHome": "Charged at home",
+      "chargedAway": "Charged elsewhere",
+      "level": "{from}% to {to}%",
+      "noPrice": "No price",
+      "more": "Show {n} more",
+      "fewer": "Show fewer",
+      "zoom": {
+        "week": "Zoom in to this week",
+        "month": "Zoom in to this month"
+      }
+    },
+    "findings": {
+      "title": "Worth knowing",
+      "tyre": {
+        "title": "Tyre losing pressure",
+        "which": "{tyre} tyre",
+        "text": "It goes down about {perWeek} a week faster than the others. Worth a check.",
+        "action": "Show that tyre"
+      },
+      "cold": {
+        "title": "Cold weather",
+        "text": "A full charge takes you {cold} at {coldAt}, against {mild} at {mildAt}.",
+        "textUse": "You get {cold} at {coldAt}, against {mild} at {mildAt}.",
+        "action": "See every trip"
+      },
+      "shortTrips": {
+        "title": "Short trips",
+        "text": "Your {n} trips under {distance} use {extra} more energy for the distance than your longer local ones.",
+        "action": "Compare by length"
+      },
+      "publicCharging": {
+        "title": "Charging away from home",
+        "text": "of your charging cost was away from home, for {energy} of the energy.",
+        "action": "Show the cost"
+      },
+      "busiestDay": {
+        "title": "Busiest day",
+        "text": "takes {share} of the distance you drove.",
+        "action": "Show the distance"
+      }
+    },
+    "factors": {
+      "title": "What changes your consumption",
+      "against": "Compare consumption with",
+      "temperature": "Temperature",
+      "speed": "Speed",
+      "length": "Trip length",
+      "axis": {
+        "temperature": "Outside temperature",
+        "speed": "Average speed",
+        "length": "Trip length"
+      },
+      "axes": "{factor} ({factorUnit}) against {unit}",
+      "label": "Consumption of each trip. Arrow keys step through the trips.",
+      "trip": "A trip",
+      "typical": "Typical",
+      "typicalAt": "is typical at {where}.",
+      "typicalRange": "is typical at {where}, or about {range} from a full charge.",
+      "average": "on average.",
+      "averageRange": "on average, or about {range} from a full charge.",
+      "hint": "Point at the chart to read any value.",
+      "hintTouch": "Tap a dot for its trip.",
+      "only": "Only {when} trips. Show all",
+      "tooFew": "Needs at least 8 trips with a known consumption. Pick a longer period."
+    },
+    "pattern": {
+      "title": "When you drive",
+      "busiest": "is when you drive most. Pick a square to see those trips on the other chart.",
+      "average": "{distance} on average",
+      "none": "No trips in this period.",
+      "fewer": "Fewer trips",
+      "more": "More"
+    },
+    "health": {
+      "latest": {
+        "day": "Latest day, {when}",
+        "week": "Latest week, {when}",
+        "month": "Latest month, {when}"
+      },
+      "voltage": "lowest, {average} V on average, {high} V highest",
+      "outside": "on average, from {low} to {high} {unit}.",
+      "inside": "Inside {value} {unit}.",
+      "average": "on average.",
+      "levels": "battery on average, {fuel} fuel"
+    },
+    "layout": {
+      "charts": "Charts",
+      "figures": "Figures",
+      "hint": "The figures at the top and the chart under them always show. Drag the rest into the order you want, or hide what you do not need."
+    },
+    "weekOf": "Week of {date}",
+    "energyChart": {
+      "day": "Electric Usage per Day (kWh)",
+      "week": "Electric Usage per Week (kWh)",
+      "month": "Electric Usage per Month (kWh)"
+    },
+    "fuelChart": {
+      "day": "Fuel Use per Day ({unit})",
+      "week": "Fuel Use per Week ({unit})",
+      "month": "Fuel Use per Month ({unit})"
     }
   },
   "vehicle": {
